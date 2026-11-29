@@ -54,15 +54,9 @@ impl SocketChannel {
         socket: TcpStream,
         socket_manager: SocketManager,
     ) -> Self {
-        Self {
-            socket,
-            channel: Rc::new(BufferedChannelMixin::new(socket_manager)),
-            socket_address: None,
-            sending: 0,
-            packet: Vec::new(),
-            flags: 0,
-            closing: false,
-        }
+        // A connection that is accepted has its peer already
+        let remote_address = socket.peer_addr().ok();
+        Self::create(socket, None, remote_address, socket_manager)
     }
 
     pub(crate) fn connect(
@@ -70,9 +64,24 @@ impl SocketChannel {
         address: SocketAddr,
         socket_manager: SocketManager,
     ) -> Self {
-        let mut channel = Self::new(socket, socket_manager);
-        channel.socket_address = Some(address);
-        channel
+        Self::create(socket, Some(address), Some(address), socket_manager)
+    }
+
+    fn create(
+        socket: TcpStream,
+        socket_address: Option<SocketAddr>,
+        remote_address: Option<SocketAddr>,
+        socket_manager: SocketManager,
+    ) -> Self {
+        Self {
+            socket,
+            channel: Rc::new(BufferedChannelMixin::new(socket_manager, remote_address)),
+            socket_address,
+            sending: 0,
+            packet: Vec::new(),
+            flags: 0,
+            closing: false,
+        }
     }
 
     fn enable_flag(&mut self, manager: &mut ScheduledExecutorService, flag: u32) -> io::Result<()> {

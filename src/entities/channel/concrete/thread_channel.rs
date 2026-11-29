@@ -21,7 +21,8 @@ use crate::utils::concurrent::{Dispatcher, ScheduledExecutorService};
 use bytes::BytesMut;
 use std::io;
 use std::marker::PhantomData;
-use std::sync::{Arc, mpsc};
+use std::net::SocketAddr;
+use std::sync::{Arc, OnceLock, mpsc};
 
 /// A [`BufferedChannel`] that can be shared with other threads.
 ///
@@ -32,6 +33,7 @@ pub struct ThreadChannel<N = BytesMut, P = BytesMut> {
     id: u64,
     position: usize,
     dispatcher: Arc<Dispatcher>,
+    remote_address: Arc<OnceLock<SocketAddr>>,
     marker: PhantomData<fn() -> (N, P)>,
 }
 
@@ -41,6 +43,7 @@ impl<N, P> Clone for ThreadChannel<N, P> {
             id: self.id,
             position: self.position,
             dispatcher: Arc::clone(&self.dispatcher),
+            remote_address: Arc::clone(&self.remote_address),
             marker: PhantomData,
         }
     }
@@ -52,12 +55,32 @@ impl<N, P> ThreadChannel<N, P> {
             id,
             position,
             dispatcher,
+            remote_address: Arc::new(OnceLock::new()),
             marker: PhantomData,
         }
     }
 
     pub(crate) fn at_position<A, B>(&self, position: usize) -> ThreadChannel<A, B> {
-        ThreadChannel::new(self.id, position, Arc::clone(&self.dispatcher))
+        ThreadChannel {
+            id: self.id,
+            position,
+            dispatcher: Arc::clone(&self.dispatcher),
+            remote_address: Arc::clone(&self.remote_address),
+            marker: PhantomData,
+        }
+    }
+
+    /// The address of the peer of this channel, from any thread.
+    ///
+    /// It is the address that the channel was asked to connect to, or the address that its connection was accepted
+    /// from. It is `None` if the socket has no peer.
+    pub fn remote_address(&self) -> Option<SocketAddr> {
+        self.remote_address.get().copied()
+    }
+
+    /// Sets the address of the peer, which only the first call can do.
+    pub(crate) fn set_remote_address(&self, address: SocketAddr) {
+        self.remote_address.set(address).ok();
     }
 }
 
