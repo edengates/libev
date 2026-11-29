@@ -31,6 +31,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io;
 use std::marker::PhantomData;
+use std::net::SocketAddr;
 use std::rc::Rc;
 use std::sync::{Arc, RwLock};
 
@@ -92,6 +93,14 @@ impl<N, P> BufferedChannel<N, P> {
     /// The [`ThreadChannel`] can be shared with other threads to send messages to this channel.
     pub fn thread_channel(&self) -> &ThreadChannel<N, P> {
         &self.thread_channel
+    }
+
+    /// The address of the peer of this channel.
+    ///
+    /// It is the address that the channel was asked to connect to by [`SocketManager::connect`], or the address that
+    /// its connection was accepted from. It is `None` if the socket has no peer.
+    pub fn remote_address(&self) -> Option<SocketAddr> {
+        self.thread_channel.remote_address()
     }
 
     /// The data mappings to use in [`SocketManager`], shared by all of its channels.

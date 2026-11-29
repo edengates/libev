@@ -1716,3 +1716,49 @@ fn shared() {
     #[cfg(any(target_os = "linux", target_os = "freebsd", windows))]
     assert!(ids.contains(&0) && ids.contains(&1));
 }
+
+struct RemoteAddressAdapter {
+    callback: Sender<(Option<SocketAddr>, Option<SocketAddr>)>,
+}
+
+impl ListenerAdapter for RemoteAddressAdapter {
+    async fn on_ready(&mut self, channel: &mut BufferedChannel) -> io::Result<()> {
+        self.callback.send((channel.remote_address(), channel.thread_channel().remote_address())).ok();
+        channel.close();
+        Ok(())
+    }
+}
+
+#[test]
+fn remote_address() {
+    // the peer of an accepted connection is its client
+    let (sender, receiver) = mpsc::channel();
+    let server = DefaultSocketManagerBuilder::new()
+        .set_socket_pool(shard_manager(1))
+        .add_event_listener_provider(move || RemoteAddressAdapter {
+            callback: sender.clone(),
+        })
+        .build()
+        .unwrap();
+    let address = server.bind("127.0.0.1:0").unwrap();
+    let client = TcpStream::connect(address).unwrap();
+    let accepted = Some(client.local_addr().unwrap());
+    assert_eq!(receiver.recv_timeout(Duration::from_secs(5)).unwrap(), (accepted, accepted));
+
+    // the peer of a connection that is asked for is the address it connects to
+    let (sender, receiver) = mpsc::channel();
+    let manager = DefaultSocketManagerBuilder::new()
+        .set_socket_pool(shard_manager(1))
+        .add_event_listener_provider(move || RemoteAddressAdapter {
+            callback: sender.clone(),
+        })
+        .build()
+        .unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    manager.connect(address).unwrap();
+    assert_eq!(
+        receiver.recv_timeout(Duration::from_secs(5)).unwrap(),
+        (Some(address), Some(address))
+    );
+}

@@ -28,6 +28,7 @@ use crate::utils::Buffer;
 use bytes::BytesMut;
 use std::any::Any;
 use std::cell::{Cell, RefCell};
+use std::net::SocketAddr;
 use std::rc::Rc;
 use std::time::Instant;
 
@@ -46,9 +47,12 @@ pub struct BufferedChannelMixin {
 }
 
 impl BufferedChannelMixin {
-    pub(crate) fn new(socket_manager: SocketManager) -> Self {
+    pub(crate) fn new(socket_manager: SocketManager, remote_address: Option<SocketAddr>) -> Self {
         let buffer = Rc::default();
         let thread_channel = ScheduledExecutorService::thread_channel();
+        if let Some(address) = remote_address {
+            thread_channel.set_remote_address(address);
+        }
         let events = EventQueue::default();
         let proxy = socket_manager.proxy(&buffer, &thread_channel, &events);
         Self {

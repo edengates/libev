@@ -37,9 +37,12 @@ pub(crate) struct SocketChannelState {
 
 impl SocketChannelState {
     pub(crate) fn new(socket: TcpStream, socket_address: Option<SocketAddr>, socket_manager: SocketManager) -> Self {
+        // A connection that is accepted has its peer already, a connection that is asked for has the address it is
+        // connecting to
+        let remote_address = socket_address.or_else(|| socket.peer_addr().ok());
         Self {
             socket,
-            channel: Rc::new(BufferedChannelMixin::new(socket_manager)),
+            channel: Rc::new(BufferedChannelMixin::new(socket_manager, remote_address)),
             socket_address,
             sending: None,
             receiving: false,
