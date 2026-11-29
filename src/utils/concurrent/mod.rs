@@ -15,6 +15,8 @@
  */
 
 //! Implementations for threading related functionality such as Thread-Factories.
+mod completable_future;
+pub use completable_future::{CompletableFuture, Outcome};
 mod delayed_completable_future;
 pub use delayed_completable_future::DelayedCompletableFuture;
 mod thread_per_task_executor;
