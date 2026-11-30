@@ -98,4 +98,16 @@ pub trait ListenerAdapter<I: Any + Send = BytesMut, O: Any + Send = BytesMut>: S
         channel.close();
         Ok(())
     }
+
+    /// Handles [`BufferedChannel::send_event`] of the next listener, for example to change how this listener decodes
+    /// the following messages.
+    ///
+    /// # Errors
+    ///
+    /// By default returns [`NotConnected`] if the channel has been closed.
+    ///
+    /// [`NotConnected`]: io::ErrorKind::NotConnected
+    async fn handle_event(&mut self, channel: &mut BufferedChannel<O, I>, event: Box<dyn GenericEvent>) -> io::Result<()> {
+        channel.send_event(event)
+    }
 }

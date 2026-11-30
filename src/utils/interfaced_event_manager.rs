@@ -100,6 +100,7 @@ where
                 Ok(())
             }
             Command::Close => self.listener.close(&mut self.channel).await,
+            Command::Event(event) => self.listener.handle_event(&mut self.channel, event).await,
         }
     }
 }
@@ -161,6 +162,7 @@ enum Command<T> {
     Write(T),
     Flush,
     Close,
+    Event(Box<dyn GenericEvent>),
 }
 
 impl<T> Sink<T> for RefCell<VecDeque<Command<T>>> {
@@ -175,5 +177,10 @@ impl<T> Sink<T> for RefCell<VecDeque<Command<T>>> {
 
     fn close(&self) {
         self.borrow_mut().push_back(Command::Close);
+    }
+
+    fn send_event(&self, event: Box<dyn GenericEvent>) -> io::Result<()> {
+        self.borrow_mut().push_back(Command::Event(event));
+        Ok(())
     }
 }

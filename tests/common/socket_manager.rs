@@ -19,6 +19,7 @@ use libev::DefaultSocketManagerBuilder;
 use libev::entities::ISnowflake;
 use libev::entities::channel::concrete::ThreadChannel;
 use libev::entities::channel::middleman::BufferedChannel;
+use libev::events::GenericEvent;
 use libev::hooks::ListenerAdapter;
 use libev::requests::sockactions::SocketAction;
 use libev::utils::concurrent::ScheduledThreadPoolExecutor;
@@ -1161,6 +1162,62 @@ fn pipeline() {
     client.write_all(b"ping").unwrap();
     client.read_exact(&mut received).unwrap();
     assert_eq!(&received, b"PING");
+}
+
+struct Uppercase;
+
+impl GenericEvent for Uppercase {}
+
+/// Echoes the messages, in uppercase once the next listener asked for it with an event.
+#[derive(Clone, Default)]
+struct SwitchableHandler {
+    uppercase: bool,
+}
+
+impl ListenerAdapter<BytesMut, String> for SwitchableHandler {
+    async fn on_buffer_received(&mut self, channel: &mut BufferedChannel<String>, message: BytesMut) -> io::Result<()> {
+        let text = String::from_utf8_lossy(&message).into_owned();
+        channel.on_buffer_received(text);
+        Ok(())
+    }
+
+    async fn write(&mut self, channel: &mut BufferedChannel<String>, message: String) -> io::Result<()> {
+        let message = if self.uppercase { message.to_uppercase() } else { message };
+        channel.write(BytesMut::from(message.as_bytes()))
+    }
+
+    async fn handle_event(&mut self, _channel: &mut BufferedChannel<String>, mut event: Box<dyn GenericEvent>) -> io::Result<()> {
+        self.uppercase = event.downcast_mut::<Uppercase>().is_some();
+        Ok(())
+    }
+}
+
+#[derive(Clone)]
+struct SwitchingHandler;
+
+impl ListenerAdapter<String, String> for SwitchingHandler {
+    async fn on_buffer_received(&mut self, channel: &mut BufferedChannel<String, String>, message: String) -> io::Result<()> {
+        channel.send_buffer(message.clone()).await?;
+        channel.send_event(Box::new(Uppercase))?;
+        channel.send_buffer(message).await
+    }
+}
+
+#[test]
+fn send_event() {
+    let server = DefaultSocketManagerBuilder::new()
+        .set_socket_pool(shard_manager(1))
+        .add_event_listener_provider(SwitchableHandler::default)
+        .add_event_listener(SwitchingHandler)
+        .build()
+        .unwrap();
+    let address = server.bind("127.0.0.1:0").unwrap();
+
+    let mut client = TcpStream::connect(address).unwrap();
+    let mut received = [0; 8];
+    client.write_all(b"ping").unwrap();
+    client.read_exact(&mut received).unwrap();
+    assert_eq!(&received, b"pingPING");
 }
 
 #[test]
