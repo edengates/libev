@@ -66,7 +66,7 @@ mod tests {
     use crate::handle::SocketHandler;
     use crate::DefaultSocketManagerBuilder;
     use crate::hooks::ListenerAdapter;
-    use crate::utils::concurrent::ScheduledThreadPoolExecutor;
+    use crate::utils::concurrent::{CompletableFuture, Outcome, ScheduledThreadPoolExecutor};
     use crate::handle::socket;
     use crate::handle::{ServerSocketChannel, SocketChannel};
     use std::net::{TcpListener, TcpStream};
@@ -160,12 +160,15 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let mut manager = manager();
-        let channel = SocketChannel::connect(socket::client(&address).unwrap(), address, socket_manager);
+        let connection = CompletableFuture::new();
+        let channel = SocketChannel::connect(socket::client(&address).unwrap(), address, socket_manager, connection.clone());
         manager.register(Box::new(channel)).unwrap();
         assert_eq!(manager.sockets.len(), 1);
+        assert_eq!(connection.outcome(), None);
 
         thread::sleep(Duration::from_millis(60));
         manager.execute();
         assert!(manager.sockets.is_empty());
+        assert_eq!(connection.outcome(), Some(Outcome::Failure(io::ErrorKind::TimedOut)));
     }
 }

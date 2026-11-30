@@ -20,7 +20,7 @@ use crate::handle::Completion;
 use crate::handle::socket;
 use crate::handle::event::Event;
 use crate::handle::{SocketChannelMixin, SocketChannelState};
-use crate::utils::concurrent::ScheduledExecutorService;
+use crate::utils::concurrent::{CompletableFuture, ScheduledExecutorService};
 use bytes::BytesMut;
 use std::io;
 use std::net::{SocketAddr, TcpStream};
@@ -43,9 +43,10 @@ impl SocketChannel {
         socket: TcpStream,
         address: SocketAddr,
         socket_manager: SocketManager,
+        connection: CompletableFuture<()>,
     ) -> Self {
         Self {
-            state: SocketChannelState::new(socket, Some(address), socket_manager),
+            state: SocketChannelState::connecting(socket, address, socket_manager, connection),
         }
     }
 
@@ -92,8 +93,13 @@ impl SocketChannelMixin for SocketChannel {
     }
 
     fn handle_event(&mut self, manager: &mut ScheduledExecutorService, completion: Completion) -> io::Result<bool> {
-        let Ok(mut content) = Event::from_completion(completion) else {
-            return Ok(false);
+        let mut content = match Event::from_completion(completion) {
+            Ok(content) => content,
+            // A connection that fails, for example because it is refused, completes with the error
+            Err(error) => {
+                self.state.connect_failed(&error);
+                return Ok(false);
+            }
         };
         match content.opcode() {
             Event::CONNECT => {

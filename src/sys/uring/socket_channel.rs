@@ -18,7 +18,7 @@ use crate::SocketManager;
 use crate::handle::SocketHandler;
 use crate::handle::event::Event;
 use crate::handle::{SocketChannelMixin, SocketChannelState};
-use crate::utils::concurrent::ScheduledExecutorService;
+use crate::utils::concurrent::{CompletableFuture, ScheduledExecutorService};
 use bytes::BytesMut;
 use io_uring::opcode;
 use rustix::io::Errno;
@@ -45,9 +45,10 @@ impl SocketChannel {
         socket: TcpStream,
         address: SocketAddr,
         socket_manager: SocketManager,
+        connection: CompletableFuture<()>,
     ) -> Self {
         Self {
-            state: SocketChannelState::new(socket, Some(address), socket_manager),
+            state: SocketChannelState::connecting(socket, address, socket_manager, connection),
             cancelling: false,
         }
     }
@@ -82,6 +83,11 @@ impl SocketChannelMixin for SocketChannel {
                 self.state.receiving = false;
                 self.cancelling = false;
                 return self.execute(manager);
+            }
+            // A connection that fails, for example because it is refused, is reported by the result of the request
+            Err(error) => {
+                self.state.connect_failed(&error);
+                return Ok(false);
             }
             _ => return Ok(false),
         };

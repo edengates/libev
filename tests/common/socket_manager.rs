@@ -638,6 +638,62 @@ fn echo() {
 }
 
 #[test]
+fn connect_completes() {
+    let server = DefaultSocketManagerBuilder::new()
+        .set_socket_pool(shard_manager(1))
+        .add_event_listener(BufferForwardHandler)
+        .build()
+        .unwrap();
+    let address = server.bind("127.0.0.1:0").unwrap();
+
+    let (sender, receiver) = mpsc::channel();
+    let manager = DefaultSocketManagerBuilder::new()
+        .set_socket_pool(shard_manager(1))
+        .add_event_listener_provider(move || TestHandler {
+            callback: sender.clone(),
+        })
+        .build()
+        .unwrap();
+    manager.connect(address).unwrap().get().unwrap();
+    assert_eq!(receiver.recv_timeout(Duration::from_secs(5)).unwrap(), b"ping");
+}
+
+#[test]
+fn connect_fails_when_refused() {
+    // Nothing listens on the address, as the listener is gone
+    let address = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+
+    let (sender, receiver) = mpsc::channel();
+    let manager = DefaultSocketManagerBuilder::new()
+        .set_socket_pool(shard_manager(1))
+        .add_event_listener_provider(move || TestHandler {
+            callback: sender.clone(),
+        })
+        .build()
+        .unwrap();
+    let connection = manager.connect(address).unwrap();
+    assert_eq!(connection.get().unwrap_err().kind(), io::ErrorKind::ConnectionRefused);
+    // The channel never became ready, so the listener has not heard of it
+    assert!(receiver.recv_timeout(Duration::from_millis(200)).is_err());
+    assert!(manager.channels::<BytesMut, BytesMut>().is_empty());
+}
+
+#[test]
+fn connect_reports_to_callbacks() {
+    let address = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    let manager = DefaultSocketManagerBuilder::new()
+        .set_socket_pool(shard_manager(1))
+        .add_event_listener(BufferForwardHandler)
+        .build()
+        .unwrap();
+    let (sender, receiver) = mpsc::channel();
+    manager.connect(address).unwrap().on_error(move |error| {
+        sender.send(error.kind()).ok();
+    });
+    assert_eq!(receiver.recv_timeout(Duration::from_secs(10)).unwrap(), io::ErrorKind::ConnectionRefused);
+}
+
+#[test]
 fn flush() {
     let server = DefaultSocketManagerBuilder::new()
         .set_socket_pool(shard_manager(1))

@@ -27,6 +27,8 @@ pub use platform::set_power_suppressed;
 mod socket_channel_mixin;
 #[cfg(any(windows, target_os = "linux"))]
 pub(crate) use socket_channel_mixin::{SocketChannelMixin, SocketChannelState};
+mod connect_future;
+pub(crate) use connect_future::ConnectFuture;
 mod socket_handler;
 pub use socket_handler::SocketHandler;
 mod request;
