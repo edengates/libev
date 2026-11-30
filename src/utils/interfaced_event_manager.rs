@@ -18,7 +18,7 @@ use crate::SocketManager;
 use crate::entities::channel::middleman::BufferedChannel;
 use crate::entities::channel::concrete::ThreadChannel;
 use crate::hooks::ListenerAdapter;
-use crate::requests::Sink;
+use crate::requests::{Sink, WriteCompletion};
 use crate::utils::{EventManager, EventQueue};
 use crate::events::channel::update::ChannelUpdateSlowmodeEvent;
 use crate::events::channel::{ChannelDisconnectEvent, ChannelReadyEvent, ChannelTimeoutEvent};
@@ -94,7 +94,12 @@ where
 
     async fn handle_command(&mut self, command: Command<O>) -> io::Result<()> {
         match command {
-            Command::Write(message) => self.listener.write(&mut self.channel, message).await,
+            Command::Write(message, None) => self.listener.write(&mut self.channel, message).await,
+            // The writer asked for the result, so a failed write is reported to it and does not close the channel
+            Command::Write(message, Some(completion)) => {
+                completion.complete(self.listener.write(&mut self.channel, message).await);
+                Ok(())
+            }
             Command::Flush => {
                 self.channel.flush();
                 Ok(())
@@ -159,7 +164,7 @@ fn pop_front<T>(queue: &RefCell<VecDeque<T>>) -> Option<T> {
 }
 
 enum Command<T> {
-    Write(T),
+    Write(T, Option<WriteCompletion>),
     Flush,
     Close,
     Event(Box<dyn GenericEvent>),
@@ -167,8 +172,12 @@ enum Command<T> {
 
 impl<T> Sink<T> for RefCell<VecDeque<Command<T>>> {
     fn write(&self, message: T) -> io::Result<()> {
-        self.borrow_mut().push_back(Command::Write(message));
+        self.borrow_mut().push_back(Command::Write(message, None));
         Ok(())
+    }
+
+    fn write_notify(&self, message: T, completion: WriteCompletion) {
+        self.borrow_mut().push_back(Command::Write(message, Some(completion)));
     }
 
     fn flush(&self) {

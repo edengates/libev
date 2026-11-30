@@ -51,3 +51,11 @@ pub(crate) fn fail<S, F: FnOnce(io::Error)>(
         failure(error);
     }
 }
+
+/// A callback that records what it was called with, for the tests of the operators.
+#[cfg(test)]
+pub(crate) fn recorder<T: 'static>() -> (Rc<std::cell::RefCell<Vec<T>>>, impl FnOnce(T) + 'static) {
+    let values = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let sink = Rc::clone(&values);
+    (values, move |value| sink.borrow_mut().push(value))
+}

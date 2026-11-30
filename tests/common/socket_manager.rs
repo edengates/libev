@@ -1220,6 +1220,87 @@ fn send_event() {
     assert_eq!(&received, b"pingPING");
 }
 
+/// Encodes the strings, except "bad" which it refuses to write.
+#[derive(Clone)]
+struct RejectingEncoder;
+
+impl ListenerAdapter<BytesMut, String> for RejectingEncoder {
+    async fn write(&mut self, channel: &mut BufferedChannel<String>, message: String) -> io::Result<()> {
+        if message == "bad" {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        channel.write(BytesMut::from(message.as_bytes()))
+    }
+}
+
+fn report(callback: &Sender<Result<(), io::ErrorKind>>) -> (impl FnOnce(()) + 'static, impl FnOnce(io::Error) + 'static) {
+    let (success, failure) = (callback.clone(), callback.clone());
+    (
+        move |_| {
+            success.send(Ok(())).ok();
+        },
+        move |error: io::Error| {
+            failure.send(Err(error.kind())).ok();
+        },
+    )
+}
+
+/// Writes "bad" and then "good", and reports what became of the writes it queued.
+#[derive(Clone)]
+struct WriteResultHandler {
+    await_bad: bool,
+    callback: Sender<Result<(), io::ErrorKind>>,
+}
+
+impl ListenerAdapter<String, String> for WriteResultHandler {
+    async fn on_ready(&mut self, channel: &mut BufferedChannel<String, String>) -> io::Result<()> {
+        if self.await_bad {
+            channel.send_buffer(String::from("bad")).await?;
+        } else {
+            let (success, failure) = report(&self.callback);
+            channel.send_buffer(String::from("bad")).queue(success, failure)?;
+        }
+        let (success, failure) = report(&self.callback);
+        channel.send_buffer(String::from("good")).queue(success, failure)
+    }
+}
+
+fn write_results(await_bad: bool) -> (std::sync::mpsc::Receiver<Result<(), io::ErrorKind>>, TcpStream, libev::SocketManager) {
+    let (sender, receiver) = mpsc::channel();
+    let server = DefaultSocketManagerBuilder::new()
+        .set_socket_pool(shard_manager(1))
+        .add_event_listener(RejectingEncoder)
+        .add_event_listener(WriteResultHandler { await_bad, callback: sender })
+        .build()
+        .unwrap();
+    let address = server.bind("127.0.0.1:0").unwrap();
+    let client = TcpStream::connect(address).unwrap();
+    client.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    (receiver, client, server)
+}
+
+#[test]
+fn queue_reports_a_failed_write_and_keeps_the_channel() {
+    let (receiver, mut client, server) = write_results(false);
+    let result = || receiver.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(result(), Err(io::ErrorKind::InvalidInput));
+    assert_eq!(result(), Ok(()));
+    let mut received = [0; 4];
+    client.read_exact(&mut received).unwrap();
+    assert_eq!(&received, b"good");
+    server.shutdown();
+}
+
+#[test]
+fn awaited_write_failure_closes_the_channel() {
+    // Nobody is waiting for the result of the first write, so its failure closes the channel, and the write that is
+    // still queued behind it is reported as not connected
+    let (receiver, mut client, server) = write_results(true);
+    assert_eq!(receiver.recv_timeout(Duration::from_secs(5)).unwrap(), Err(io::ErrorKind::NotConnected));
+    assert_eq!(client.read(&mut [0; 1]).unwrap(), 0);
+    server.shutdown();
+}
+
 #[test]
 fn handler() {
     assert!(DefaultSocketManagerBuilder::new().build().is_err());

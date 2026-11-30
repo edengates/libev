@@ -32,10 +32,13 @@ impl ListenerAdapter for BufferCreateExample {
     // It gets called once the connection to the address is established
     async fn on_ready(&mut self, channel: &mut BufferedChannel) -> io::Result<()> {
         // send_buffer(...) creates a BufferCreateAction, nothing is sent until you queue it
-        // queue(...) adds the message to the channel buffer and calls one of the callbacks with the result
-        channel.send_buffer(BytesMut::from(self.content.as_bytes())).queue(
-            |_| println!("[queued] {}", self.content),
-            |error| eprintln!("The message could not be sent: {}", error),
+        // queue(...) sends the message to the next listener, or to the socket if there is none, and calls one of the
+        // callbacks with the result. They run after on_ready has returned, so they can not borrow self: clone what
+        // they need
+        let content = self.content.clone();
+        channel.send_buffer(BytesMut::from(content.as_bytes())).queue(
+            move |_| println!("[sent] {content}"),
+            |error| eprintln!("The message could not be sent: {error}"),
         )
     }
 

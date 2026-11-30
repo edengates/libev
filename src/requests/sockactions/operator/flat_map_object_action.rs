@@ -15,11 +15,8 @@
  */
 
 use crate::requests::sockactions::SocketAction;
-use crate::requests::sockactions::operator::catcher;
-use std::cell::Cell;
 use std::io;
 use std::marker::PhantomData;
-use std::rc::Rc;
 
 #[must_use]
 pub struct FlatMapObjectAction<A, M, I> {
@@ -38,6 +35,9 @@ impl<A, M, I> FlatMapObjectAction<A, M, I> {
     }
 }
 
+// The default `queue` is the right one here: the second action is created from the result of the first, and it
+// usually borrows another channel, which a callback that runs later could not use. So `queue` completes both actions
+// right away, and its callbacks report that they were handed over, not what the listeners did with them.
 impl<A, M, I, B, O> SocketAction<O> for FlatMapObjectAction<A, M, I>
 where
     A: SocketAction<I>,
@@ -47,29 +47,12 @@ where
     fn complete(self) -> io::Result<O> {
         (self.function)(self.action.complete()?).complete()
     }
-
-    fn queue<S, F>(self, success: S, failure: F) -> io::Result<()>
-    where
-        S: FnOnce(O),
-        F: FnOnce(io::Error),
-    {
-        let function = self.function;
-        let failure = Rc::new(Cell::new(Some(failure)));
-        let catch = catcher(&failure);
-        self.action.queue(
-            move |result| {
-                if let Err(error) = function(result).queue(success, catcher(&failure)) {
-                    catcher(&failure)(error);
-                }
-            },
-            catch,
-        )
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::requests::sockactions::operator::recorder;
 
     struct CompletedSocketAction {
         result: io::Result<u32>,
@@ -99,23 +82,23 @@ mod tests {
 
     #[test]
     fn queue() {
-        let mut received = None;
+        let (received, on_success) = recorder();
         completed(Ok(2))
             .flat_map(|value| completed(Ok(value * 10)))
-            .queue(|value| received = Some(value), |_| panic!())
+            .queue(on_success, |_| panic!())
             .unwrap();
-        assert_eq!(received, Some(20));
+        assert_eq!(*received.borrow(), [20]);
 
         for (first, second, expected) in [
             (Err(io::ErrorKind::BrokenPipe), Ok(()), io::ErrorKind::BrokenPipe),
             (Ok(()), Err(io::ErrorKind::TimedOut), io::ErrorKind::TimedOut),
         ] {
-            let mut failed = None;
+            let (failed, on_failure) = recorder();
             completed(first.map(|_| 2).map_err(io::Error::from))
                 .flat_map(move |value| completed(second.map(|_| value).map_err(io::Error::from)))
-                .queue(|_| panic!(), |error| failed = Some(error.kind()))
+                .queue(|_| panic!(), move |error| on_failure(error.kind()))
                 .unwrap();
-            assert_eq!(failed, Some(expected));
+            assert_eq!(*failed.borrow(), [expected]);
         }
     }
 }

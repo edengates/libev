@@ -38,7 +38,7 @@ impl<A, B, I, U> CombineObjectAction<A, B, I, U> {
     }
 }
 
-impl<A, B, I, U> SocketAction<()> for CombineObjectAction<A, B, I, U>
+impl<A, B, I: 'static, U: 'static> SocketAction<()> for CombineObjectAction<A, B, I, U>
 where
     A: SocketAction<I>,
     B: SocketAction<U>,
@@ -51,8 +51,8 @@ where
 
     fn queue<S, F>(self, success: S, failure: F) -> io::Result<()>
     where
-        S: FnOnce(()),
-        F: FnOnce(io::Error),
+        S: FnOnce(()) + 'static,
+        F: FnOnce(io::Error) + 'static,
     {
         let success = Rc::new(Cell::new(Some(success)));
         let failure = Rc::new(Cell::new(Some(failure)));
@@ -81,6 +81,7 @@ fn done<V, S: FnOnce(())>(count: &Rc<Cell<u8>>, success: &Rc<Cell<Option<S>>>) -
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::requests::sockactions::operator::recorder;
 
     struct CompletedSocketAction {
         result: io::Result<u32>,
@@ -109,24 +110,24 @@ mod tests {
 
     #[test]
     fn queue() {
-        let mut succeeded = 0;
+        let (succeeded, on_success) = recorder();
         completed(Ok(1))
             .and(completed(Ok(2)))
-            .queue(|_| succeeded += 1, |_| panic!())
+            .queue(on_success, |_| panic!())
             .unwrap();
-        assert_eq!(succeeded, 1);
+        assert_eq!(*succeeded.borrow(), [()]);
 
         for (first, second, expected) in [
             (Err(io::ErrorKind::BrokenPipe), Ok(()), io::ErrorKind::BrokenPipe),
             (Ok(()), Err(io::ErrorKind::TimedOut), io::ErrorKind::TimedOut),
             (Err(io::ErrorKind::BrokenPipe), Err(io::ErrorKind::TimedOut), io::ErrorKind::BrokenPipe),
         ] {
-            let mut failed = Vec::new();
+            let (failed, on_failure) = recorder();
             completed(first.map(|_| 1).map_err(io::Error::from))
                 .and(completed(second.map(|_| 2).map_err(io::Error::from)))
-                .queue(|_| panic!(), |error| failed.push(error.kind()))
+                .queue(|_| panic!(), move |error| on_failure(error.kind()))
                 .unwrap();
-            assert_eq!(failed, [expected]);
+            assert_eq!(*failed.borrow(), [expected]);
         }
     }
 }
