@@ -17,8 +17,8 @@
 use crate::SocketManager;
 use crate::entities::channel::mixin::middleman::BufferedChannelMixin;
 use crate::handle::SocketHandler;
-use crate::handle::{self, READABLE, WRITABLE};
-use crate::utils::concurrent::ScheduledExecutorService;
+use crate::handle::{self, ConnectFuture, READABLE, WRITABLE};
+use crate::utils::concurrent::{CompletableFuture, ScheduledExecutorService};
 use crate::handle::event::Event;
 use crate::handle::socket;
 use crate::utils::buffer;
@@ -39,6 +39,7 @@ pub struct SocketChannel {
     packet: Vec<BytesMut>,
     flags: u32,
     closing: bool,
+    connection: ConnectFuture,
 }
 
 impl Drop for SocketChannel {
@@ -56,15 +57,17 @@ impl SocketChannel {
     ) -> Self {
         // A connection that is accepted has its peer already
         let remote_address = socket.peer_addr().ok();
-        Self::create(socket, None, remote_address, socket_manager)
+        Self::create(socket, None, remote_address, socket_manager, ConnectFuture::none())
     }
 
+    /// A channel that connects to the address, and completes the `connection` once it has or has not.
     pub(crate) fn connect(
         socket: TcpStream,
         address: SocketAddr,
         socket_manager: SocketManager,
+        connection: CompletableFuture<()>,
     ) -> Self {
-        Self::create(socket, Some(address), Some(address), socket_manager)
+        Self::create(socket, Some(address), Some(address), socket_manager, ConnectFuture::new(connection))
     }
 
     fn create(
@@ -72,6 +75,7 @@ impl SocketChannel {
         socket_address: Option<SocketAddr>,
         remote_address: Option<SocketAddr>,
         socket_manager: SocketManager,
+        connection: ConnectFuture,
     ) -> Self {
         Self {
             socket,
@@ -81,6 +85,7 @@ impl SocketChannel {
             packet: Vec::new(),
             flags: 0,
             closing: false,
+            connection,
         }
     }
 
@@ -164,8 +169,23 @@ impl SocketChannel {
             return Ok(true);
         }
         self.socket_address = None;
-        self.disable_flag(manager, WRITABLE)?;
-        self.ready(manager)
+        let result = self.disable_flag(manager, WRITABLE).and_then(|()| self.ready(manager));
+        match &result {
+            Ok(_) => self.connection.connected(),
+            Err(error) => self.connection.failed(error),
+        }
+        result
+    }
+
+    fn handle_event(&mut self, manager: &mut ScheduledExecutorService, data: io::Result<Event>) -> io::Result<bool> {
+        let packet = data?;
+        if packet.is_writable() && self.socket_address.is_some() {
+            return self.on_connected(manager);
+        }
+        if packet.is_readable() {
+            return self.read(manager);
+        }
+        self.execute(manager)
     }
 
     fn read(&mut self, manager: &mut ScheduledExecutorService) -> io::Result<bool> {
@@ -247,14 +267,13 @@ impl SocketHandler for SocketChannel {
     }
 
     fn handle(&mut self, manager: &mut ScheduledExecutorService, data: io::Result<Event>) -> io::Result<bool> {
-        let packet = data?;
-        if packet.is_writable() && self.socket_address.is_some() {
-            return self.on_connected(manager);
+        let result = self.handle_event(manager, data);
+        // The executor does not keep the error that closes a channel, so a connection that fails, for example because
+        // it is refused, has to report it here
+        if let Err(error) = &result {
+            self.connection.failed(error);
         }
-        if packet.is_readable() {
-            return self.read(manager);
-        }
-        self.execute(manager)
+        result
     }
 
     fn shutdown(&mut self, manager: &mut ScheduledExecutorService) -> io::Result<bool> {
@@ -265,6 +284,8 @@ impl SocketHandler for SocketChannel {
     fn check_expired(&mut self, manager: &mut ScheduledExecutorService) -> io::Result<bool> {
         if self.socket_address.is_some() {
             debug!("Socket timed out");
+            let error = io::Error::new(io::ErrorKind::TimedOut, "the connection timed out");
+            self.connection.failed(&error);
             return Ok(false);
         }
         self.channel.check_expired(manager);

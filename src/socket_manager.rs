@@ -15,7 +15,7 @@
  */
 
 use crate::entities::channel::concrete::ThreadChannel;
-use crate::utils::concurrent::ScheduledThreadPoolExecutor;
+use crate::utils::concurrent::{CompletableFuture, ScheduledThreadPoolExecutor};
 use crate::utils::{EventQueue, EventManagerProvider, EventManagerProxy};
 use crate::handle::{self, socket};
 use crate::utils::Buffer;
@@ -239,15 +239,28 @@ impl SocketManager {
 
     /// Connects a new channel to the peer.
     ///
-    /// Returns once the connection process has started. When the connection is established a [`ChannelReadyEvent`]
-    /// is fired, if not within the [`connect_timeout`](Self::connect_timeout) the channel is closed.
+    /// Returns once the connection process has started, with a [`CompletableFuture`] that tells how it ends:
+    ///
+    /// - When the connection is established, the future completes with `Ok(())` and a [`ChannelReadyEvent`] is fired.
+    /// - If the peer refuses the connection, is not reachable, or does not answer within the
+    ///   [`connect_timeout`](Self::connect_timeout), the future fails with the error, for example
+    ///   [`ConnectionRefused`] or [`TimedOut`], and the channel is closed. No event is fired, as the channel never
+    ///   became ready.
+    /// - If the channel is closed before the connection is established, for example because this [`SocketManager`] is
+    ///   shut down, the future fails with [`ConnectionAborted`].
+    ///
+    /// The future does not have to be used: a connection works just the same if it is dropped. This method does not
+    /// wait for the connection, so it can be called from a listener.
     ///
     /// # Errors
     ///
     /// Returns an error if the address could not be resolved or the connection process could not be started.
     ///
     /// [`ChannelReadyEvent`]: crate::events::channel::ChannelReadyEvent
-    pub fn connect<A: ToSocketAddrs>(&self, address: A) -> io::Result<()> {
+    /// [`ConnectionRefused`]: io::ErrorKind::ConnectionRefused
+    /// [`TimedOut`]: io::ErrorKind::TimedOut
+    /// [`ConnectionAborted`]: io::ErrorKind::ConnectionAborted
+    pub fn connect<A: ToSocketAddrs>(&self, address: A) -> io::Result<CompletableFuture<()>> {
         let address = address
             .to_socket_addrs()?
             .next()
@@ -255,7 +268,9 @@ impl SocketManager {
         let socket = socket::client(&address)?;
         let socket_manager = self.clone();
         let pool = self.worker_pool().provide();
-        sync(handle::connect(pool, socket, address, socket_manager))
+        let connection = CompletableFuture::new();
+        sync(handle::connect(pool, socket, address, socket_manager, connection.clone()))?;
+        Ok(connection)
     }
 
     /// Shuts down this [`SocketManager`], closing all its connections.

@@ -262,7 +262,7 @@ fn connect_ex(socket: SOCKET) -> io::Result<LPFN_CONNECTEX> {
 mod tests {
     use crate::{DefaultSocketManagerBuilder, SocketManager};
     use crate::hooks::ListenerAdapter;
-    use crate::utils::concurrent::ScheduledThreadPoolExecutor;
+    use crate::utils::concurrent::{CompletableFuture, Outcome, ScheduledThreadPoolExecutor};
     use crate::handle::{ServerSocketChannel, SocketChannel, socket};
     use crate::handle::CompletionService;
     use crate::handle::event::Event;
@@ -449,12 +449,15 @@ mod tests {
         let socket_manager = socket_manager(|builder| builder.set_connect_timeout(Duration::from_millis(50)));
         let address = listener().local_addr().unwrap();
         let mut manager = manager();
-        let channel = SocketChannel::connect(socket::client(&address).unwrap(), address, socket_manager);
+        let connection = CompletableFuture::new();
+        let channel = SocketChannel::connect(socket::client(&address).unwrap(), address, socket_manager, connection.clone());
         manager.register(Box::new(channel)).unwrap();
         assert_eq!(manager.sockets.len(), 1);
+        assert_eq!(connection.outcome(), None);
 
         thread::sleep(Duration::from_millis(60));
         manager.execute();
         assert!(manager.sockets.is_empty());
+        assert_eq!(connection.outcome(), Some(Outcome::Failure(io::ErrorKind::TimedOut)));
     }
 }

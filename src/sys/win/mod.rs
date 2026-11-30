@@ -15,7 +15,7 @@
  */
 
 use crate::SocketManager;
-use crate::utils::concurrent::ExecutorCompletionService;
+use crate::utils::concurrent::{CompletableFuture, ExecutorCompletionService};
 use std::io;
 use std::net::{SocketAddr, TcpListener, TcpStream};
 pub use std::os::windows::io::BorrowedSocket;
@@ -75,8 +75,9 @@ pub(crate) fn connect(
     socket: TcpStream,
     address: SocketAddr,
     socket_manager: SocketManager,
+    connection: CompletableFuture<()>,
 ) -> Receiver<io::Result<()>> {
-    pool.register(move || Box::new(SocketChannel::connect(socket, address, socket_manager)))
+    pool.register(move || Box::new(SocketChannel::connect(socket, address, socket_manager, connection)))
 }
 
 #[cfg(test)]

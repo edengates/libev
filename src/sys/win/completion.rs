@@ -16,7 +16,29 @@
 
 use crate::handle::Request;
 use std::io;
-use windows_sys::Win32::Foundation::{NTSTATUS, RtlNtStatusToDosError};
+use windows_sys::Win32::Foundation::{
+    ERROR_CONNECTION_ABORTED, ERROR_CONNECTION_REFUSED, ERROR_HOST_UNREACHABLE, ERROR_NETNAME_DELETED,
+    ERROR_NETWORK_UNREACHABLE, ERROR_PORT_UNREACHABLE, ERROR_SEM_TIMEOUT, NTSTATUS, RtlNtStatusToDosError,
+};
+
+/// The error of a code that the status of a completion has, with the kind that tells what happened.
+///
+/// The standard library knows the codes of the sockets, but a completion has the codes of the system, for example
+/// `ERROR_CONNECTION_REFUSED` instead of `WSAECONNREFUSED`, which it has no kind for. Without it a connection that is
+/// refused could not be told from any other failure.
+fn dos_error(code: u32) -> io::Error {
+    let error = io::Error::from_raw_os_error(code as i32);
+    let kind = match code {
+        ERROR_CONNECTION_REFUSED | ERROR_PORT_UNREACHABLE => io::ErrorKind::ConnectionRefused,
+        ERROR_NETWORK_UNREACHABLE => io::ErrorKind::NetworkUnreachable,
+        ERROR_HOST_UNREACHABLE => io::ErrorKind::HostUnreachable,
+        ERROR_CONNECTION_ABORTED => io::ErrorKind::ConnectionAborted,
+        ERROR_NETNAME_DELETED => io::ErrorKind::ConnectionReset,
+        ERROR_SEM_TIMEOUT => io::ErrorKind::TimedOut,
+        _ => return error,
+    };
+    if error.kind() == kind { error } else { io::Error::new(kind, error) }
+}
 
 /// An operation that has completed, together with the [`Request`] that was submitted for it.
 pub struct Completion {
@@ -28,8 +50,7 @@ pub struct Completion {
 impl Completion {
     pub(crate) fn new(mut request: Box<dyn Request>, transferred: usize) -> Self {
         let status = unsafe { (*request.overlapped()).Internal } as NTSTATUS;
-        let error = (status != 0)
-            .then(|| io::Error::from_raw_os_error(unsafe { RtlNtStatusToDosError(status) } as i32));
+        let error = (status != 0).then(|| dos_error(unsafe { RtlNtStatusToDosError(status) }));
         Self { request, transferred, error }
     }
 
@@ -64,5 +85,29 @@ impl Completion {
             .downcast::<R>()
             .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
         Ok((request, self.transferred, self.error))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows_sys::Win32::Foundation::ERROR_ACCESS_DENIED;
+
+    #[test]
+    fn dos_error_kinds() {
+        for (code, kind) in [
+            (ERROR_CONNECTION_REFUSED, io::ErrorKind::ConnectionRefused),
+            (ERROR_PORT_UNREACHABLE, io::ErrorKind::ConnectionRefused),
+            (ERROR_NETWORK_UNREACHABLE, io::ErrorKind::NetworkUnreachable),
+            (ERROR_HOST_UNREACHABLE, io::ErrorKind::HostUnreachable),
+            (ERROR_CONNECTION_ABORTED, io::ErrorKind::ConnectionAborted),
+            (ERROR_NETNAME_DELETED, io::ErrorKind::ConnectionReset),
+            (ERROR_SEM_TIMEOUT, io::ErrorKind::TimedOut),
+        ] {
+            assert_eq!(dos_error(code).kind(), kind, "{code}");
+        }
+        // The codes that the standard library knows are left as they are
+        let error = dos_error(ERROR_ACCESS_DENIED);
+        assert_eq!((error.kind(), error.raw_os_error()), (io::ErrorKind::PermissionDenied, Some(ERROR_ACCESS_DENIED as i32)));
     }
 }

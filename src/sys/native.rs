@@ -15,7 +15,7 @@
  */
 
 use crate::SocketManager;
-use crate::utils::concurrent::{ExecutorCompletionService, ScheduledExecutorService};
+use crate::utils::concurrent::{CompletableFuture, ExecutorCompletionService, ScheduledExecutorService};
 use std::io;
 use std::net::{SocketAddr, TcpListener, TcpStream};
 #[cfg(target_os = "linux")]
@@ -253,12 +253,13 @@ pub(crate) fn connect(
     socket: TcpStream,
     address: SocketAddr,
     socket_manager: SocketManager,
+    connection: CompletableFuture<()>,
 ) -> Receiver<io::Result<()>> {
     #[cfg(target_os = "linux")]
     if pool.port().is_io_uring() {
-        return pool.register(move || Box::new(uring::SocketChannel::connect(socket, address, socket_manager)));
+        return pool.register(move || Box::new(uring::SocketChannel::connect(socket, address, socket_manager, connection)));
     }
-    pool.register(move || Box::new(SocketChannel::connect(socket, address, socket_manager)))
+    pool.register(move || Box::new(SocketChannel::connect(socket, address, socket_manager, connection)))
 }
 
 pub(crate) fn register(pool: &ExecutorCompletionService, stream: TcpStream, socket_manager: SocketManager) -> Receiver<io::Result<()>> {
