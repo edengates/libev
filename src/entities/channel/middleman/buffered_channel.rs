@@ -167,6 +167,21 @@ impl<N, P> BufferedChannel<N, P> {
         Sink::write(self, message)
     }
 
+    /// Request to pass a user defined event towards the socket, in the same order as the messages written.
+    ///
+    /// The previous listeners get it in [`ListenerAdapter::handle_event`], so a listener can tell a listener before it
+    /// to change its behavior. The socket ignores it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`NotConnected`] if the channel has been closed.
+    ///
+    /// [`ListenerAdapter::handle_event`]: crate::hooks::ListenerAdapter::handle_event
+    /// [`NotConnected`]: io::ErrorKind::NotConnected
+    pub fn send_event(&mut self, event: Box<dyn GenericEvent>) -> io::Result<()> {
+        Sink::send_event(self, event)
+    }
+
     /// Whether this channel is in slow mode.
     ///
     /// Slow mode starts when the queue of pending messages is larger than the [`large_threshold`], and ends when it
@@ -242,6 +257,14 @@ impl<N, P> Sink<P> for BufferedChannel<N, P> {
 
     fn close(&self) {
         self.parent.close();
+    }
+
+    fn send_event(&self, event: Box<dyn GenericEvent>) -> io::Result<()> {
+        if !self.buffer.borrow().is_open() {
+            Err(io::ErrorKind::NotConnected.into())
+        } else {
+            self.parent.send_event(event)
+        }
     }
 }
 
