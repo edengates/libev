@@ -15,10 +15,7 @@
  */
 
 use crate::requests::sockactions::SocketAction;
-use crate::requests::sockactions::operator::catcher;
-use std::cell::Cell;
 use std::io;
-use std::rc::Rc;
 
 #[must_use]
 pub struct FlatMapErrorObjectAction<A, M> {
@@ -32,6 +29,8 @@ impl<A, M> FlatMapErrorObjectAction<A, M> {
     }
 }
 
+// The default `queue` is the right one here, for the same reason as in `FlatMapObjectAction`: the fallback action is
+// created later and usually borrows another channel. So `queue` completes the actions right away.
 impl<A, M, B, T> SocketAction<T> for FlatMapErrorObjectAction<A, M>
 where
     A: SocketAction<T>,
@@ -44,27 +43,12 @@ where
             Err(error) => (self.map)(error).complete(),
         }
     }
-
-    fn queue<S, F>(self, success: S, failure: F) -> io::Result<()>
-    where
-        S: FnOnce(T),
-        F: FnOnce(io::Error),
-    {
-        let map = self.map;
-        let success = Rc::new(Cell::new(Some(success)));
-        let then = catcher(&success);
-        self.action.queue(then, move |error| {
-            let failure = Rc::new(Cell::new(Some(failure)));
-            if let Err(error) = map(error).queue(catcher(&success), catcher(&failure)) {
-                catcher(&failure)(error);
-            }
-        })
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::requests::sockactions::operator::recorder;
 
     struct CompletedSocketAction {
         result: io::Result<u32>,
@@ -96,19 +80,19 @@ mod tests {
     #[test]
     fn queue() {
         for (result, expected) in [(Ok(2), 2), (Err(io::ErrorKind::BrokenPipe.into()), 0)] {
-            let mut received = None;
+            let (received, on_success) = recorder();
             completed(result)
                 .on_error_flat_map(|_| completed(Ok(0)))
-                .queue(|value| received = Some(value), |_| panic!())
+                .queue(on_success, |_| panic!())
                 .unwrap();
-            assert_eq!(received, Some(expected));
+            assert_eq!(*received.borrow(), [expected]);
         }
 
-        let mut failed = None;
+        let (failed, on_failure) = recorder();
         completed(Err(io::ErrorKind::BrokenPipe.into()))
             .on_error_flat_map(|_| completed(Err(io::ErrorKind::TimedOut.into())))
-            .queue(|_| panic!(), |error| failed = Some(error.kind()))
+            .queue(|_| panic!(), move |error| on_failure(error.kind()))
             .unwrap();
-        assert_eq!(failed, Some(io::ErrorKind::TimedOut));
+        assert_eq!(*failed.borrow(), [io::ErrorKind::TimedOut]);
     }
 }

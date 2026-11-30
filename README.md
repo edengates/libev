@@ -102,7 +102,7 @@ impl ListenerAdapter for BufferCreateExample {
     async fn on_ready(&mut self, channel: &mut BufferedChannel) -> io::Result<()> {
         // send_buffer(...) creates a BufferCreateAction, nothing is sent until you queue it
         channel.send_buffer(BytesMut::from(&b"ping"[..])).queue(
-            |_| println!("[queued] ping"),
+            |_| println!("[sent] ping"),
             |error| eprintln!("The message could not be sent: {}", error),
         )
     }
@@ -149,6 +149,10 @@ channel.send_buffer(BytesMut::from("Hello Friend!")) // Create the message
 > [!IMPORTANT]
 > The final call to `queue(...)` sends the message. You can also send the message synchronously with `complete()` or
 > as a future with `submit()`.
+>
+> Only `queue(...)` reports what the next listener did with the message: its callbacks are called once that listener
+> has handled it, and a message it fails to handle, for example because it can not be encoded, is reported to the
+> failure callback without closing the channel. The callbacks may run later, so they have to be `'static`.
 
 The `SocketAction` trait also supports a number of operators to avoid callback hell:
 

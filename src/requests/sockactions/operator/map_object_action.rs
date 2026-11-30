@@ -35,7 +35,7 @@ impl<A, M, I> MapObjectAction<A, M, I> {
     }
 }
 
-impl<A, M, I, O> SocketAction<O> for MapObjectAction<A, M, I>
+impl<A, M: 'static, I, O> SocketAction<O> for MapObjectAction<A, M, I>
 where
     A: SocketAction<I>,
     M: FnOnce(I) -> O,
@@ -46,8 +46,8 @@ where
 
     fn queue<S, F>(self, success: S, failure: F) -> io::Result<()>
     where
-        S: FnOnce(O),
-        F: FnOnce(io::Error),
+        S: FnOnce(O) + 'static,
+        F: FnOnce(io::Error) + 'static,
     {
         let function = self.function;
         self.action.queue(move |result| success(function(result)), failure)
@@ -57,6 +57,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::requests::sockactions::operator::recorder;
 
     struct CompletedSocketAction {
         result: io::Result<u32>,
@@ -79,18 +80,18 @@ mod tests {
 
     #[test]
     fn queue() {
-        let mut received = None;
+        let (received, on_success) = recorder();
         CompletedSocketAction { result: Ok(2) }
             .map(|value| value.to_string())
-            .queue(|value| received = Some(value), |_| panic!())
+            .queue(on_success, |_| panic!())
             .unwrap();
-        assert_eq!(received.as_deref(), Some("2"));
+        assert_eq!(*received.borrow(), ["2"]);
 
-        let mut failed = None;
+        let (failed, on_failure) = recorder();
         CompletedSocketAction { result: Err(io::ErrorKind::BrokenPipe.into()) }
             .map(|value| value.to_string())
-            .queue(|_| panic!(), |error| failed = Some(error.kind()))
+            .queue(|_| panic!(), move |error| on_failure(error.kind()))
             .unwrap();
-        assert_eq!(failed, Some(io::ErrorKind::BrokenPipe));
+        assert_eq!(*failed.borrow(), [io::ErrorKind::BrokenPipe]);
     }
 }

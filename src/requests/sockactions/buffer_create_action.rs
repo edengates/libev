@@ -15,6 +15,7 @@
  */
 
 use crate::entities::channel::middleman::BufferedChannel;
+use crate::requests::WriteCompletion;
 use crate::requests::sockactions::SocketAction;
 use std::future::{self, IntoFuture, Ready};
 use std::io;
@@ -36,6 +37,23 @@ impl<N, P> SocketAction<()> for BufferCreateAction<'_, N, P> {
         let data = self.channel.write(self.message);
         self.channel.flush();
         data
+    }
+
+    /// The result is reported once the next listener has handled the message, see [`SocketAction::queue`].
+    fn queue<S, F>(self, success: S, failure: F) -> io::Result<()>
+    where
+        S: FnOnce(()) + 'static,
+        F: FnOnce(io::Error) + 'static,
+    {
+        self.channel.write_notify(
+            self.message,
+            WriteCompletion::new(move |result| match result {
+                Ok(()) => success(()),
+                Err(error) => failure(error),
+            }),
+        );
+        self.channel.flush();
+        Ok(())
     }
 }
 

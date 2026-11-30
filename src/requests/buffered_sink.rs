@@ -18,6 +18,7 @@ use crate::SocketManager;
 use crate::entities::channel::concrete::ThreadChannel;
 use crate::entities::channel::middleman::BufferedChannel;
 use crate::events::GenericEvent;
+use crate::requests::WriteCompletion;
 use crate::utils::{EventManager, EventQueue};
 use crate::utils::Buffer;
 use bytes::BytesMut;
@@ -42,6 +43,17 @@ pub trait Sink<T> {
     ///
     /// [`NotConnected`]: io::ErrorKind::NotConnected
     fn write(&self, message: T) -> io::Result<()>;
+
+    /// Like [`write`](Self::write), but the result is reported to the `completion` once the listener below has
+    /// handled the message, instead of closing the channel when it failed.
+    ///
+    /// The `completion` is always completed exactly once, with [`NotConnected`] if the channel has been closed. By
+    /// default the message is written right away and the completion gets the result of [`write`](Self::write).
+    ///
+    /// [`NotConnected`]: io::ErrorKind::NotConnected
+    fn write_notify(&self, message: T, completion: WriteCompletion) {
+        completion.complete(self.write(message));
+    }
 
     /// Request to flush all pending messages via this channel.
     fn flush(&self);

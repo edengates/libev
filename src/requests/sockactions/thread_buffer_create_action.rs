@@ -37,6 +37,9 @@ impl<N: 'static, P: Send + 'static> ThreadBufferCreateAction<'_, N, P> {
     /// The `success` callback will be called at a convenient time, the `failure` callback will be called if the
     /// request encounters an error at its execution point or can not be executed anymore. Both are called on the
     /// thread of the channel, unlike [`complete`](SocketAction::complete) this does not wait for the result.
+    ///
+    /// Like [`SocketAction::queue`] of the channel, the result is reported once the next listener has handled the
+    /// message.
     pub fn queue<S, F>(self, success: S, failure: F)
     where
         S: FnOnce(()) + Send + 'static,
@@ -49,10 +52,7 @@ impl<N: 'static, P: Send + 'static> ThreadBufferCreateAction<'_, N, P> {
                 let Some(failure) = failure.0.take() else {
                     return;
                 };
-                match channel.send_buffer(message).complete() {
-                    Ok(data) => success(data),
-                    Err(error) => failure(error),
-                }
+                channel.send_buffer(message).queue(success, failure).ok();
             })
             .ok();
     }

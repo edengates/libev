@@ -22,7 +22,7 @@ use crate::events::channel::{ChannelDisconnectEvent, ChannelReadyEvent, ChannelT
 use crate::events::buffer::BufferReceivedEvent;
 use crate::events::{Event, GenericEvent};
 use crate::requests::sockactions::BufferCreateAction;
-use crate::requests::Sink;
+use crate::requests::{Sink, WriteCompletion};
 use crate::utils::EventQueue;
 use crate::utils::Buffer;
 use bytes::BytesMut;
@@ -167,6 +167,12 @@ impl<N, P> BufferedChannel<N, P> {
         Sink::write(self, message)
     }
 
+    /// Like [`write`](Self::write), but the result is reported to the `completion` instead of closing the channel when
+    /// the listener below fails to handle the message. See [`WriteCompletion`].
+    pub(crate) fn write_notify(&mut self, message: P, completion: WriteCompletion) {
+        Sink::write_notify(self, message, completion);
+    }
+
     /// Request to pass a user defined event towards the socket, in the same order as the messages written.
     ///
     /// The previous listeners get it in [`ListenerAdapter::handle_event`], so a listener can tell a listener before it
@@ -248,6 +254,14 @@ impl<N, P> Sink<P> for BufferedChannel<N, P> {
             Err(io::ErrorKind::NotConnected.into())
         } else {
             self.parent.write(message)
+        }
+    }
+
+    fn write_notify(&self, message: P, completion: WriteCompletion) {
+        if !self.buffer.borrow().is_open() {
+            completion.complete(Err(io::ErrorKind::NotConnected.into()));
+        } else {
+            self.parent.write_notify(message, completion);
         }
     }
 

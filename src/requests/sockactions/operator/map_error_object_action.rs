@@ -32,7 +32,7 @@ impl<A, M> MapErrorObjectAction<A, M> {
     }
 }
 
-impl<A, M, T> SocketAction<T> for MapErrorObjectAction<A, M>
+impl<A, M: 'static, T: 'static> SocketAction<T> for MapErrorObjectAction<A, M>
 where
     A: SocketAction<T>,
     M: FnOnce(io::Error) -> T,
@@ -43,8 +43,8 @@ where
 
     fn queue<S, F>(self, success: S, _failure: F) -> io::Result<()>
     where
-        S: FnOnce(T),
-        F: FnOnce(io::Error),
+        S: FnOnce(T) + 'static,
+        F: FnOnce(io::Error) + 'static,
     {
         let map = self.map;
         let success = Rc::new(Cell::new(Some(success)));
@@ -56,6 +56,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::requests::sockactions::operator::recorder;
 
     struct CompletedSocketAction {
         result: io::Result<String>,
@@ -86,12 +87,12 @@ mod tests {
             (Ok(String::from("sent")), "sent"),
             (Err(io::ErrorKind::BrokenPipe.into()), "fallback"),
         ] {
-            let mut received = None;
+            let (received, on_success) = recorder();
             completed(result)
                 .on_error_map(|_| String::from("fallback"))
-                .queue(|value| received = Some(value), |_| panic!())
+                .queue(on_success, |_| panic!())
                 .unwrap();
-            assert_eq!(received.as_deref(), Some(expected));
+            assert_eq!(*received.borrow(), [expected]);
         }
     }
 }
