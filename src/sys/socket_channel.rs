@@ -255,8 +255,15 @@ impl SocketHandler for SocketChannel {
     fn on_registered(&mut self, manager: &mut ScheduledExecutorService) -> io::Result<bool> {
         match self.socket_address {
             Some(address) => {
-                if socket::connect(&self.socket, &address)? {
-                    return self.on_connected(manager);
+                // A connection that is refused right away, for example to a closed port of this machine on some
+                // systems, is reported to the future of the connection like one that is refused later
+                match socket::connect(&self.socket, &address) {
+                    Ok(true) => return self.on_connected(manager),
+                    Ok(false) => {}
+                    Err(error) => {
+                        self.connection.failed(&error);
+                        return Ok(false);
+                    }
                 }
                 self.enable_flag(manager, WRITABLE)?;
                 manager.setup_keep_alive(self.channel.socket_manager().connect_timeout());
