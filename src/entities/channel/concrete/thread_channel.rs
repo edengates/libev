@@ -70,6 +70,11 @@ impl<N, P> ThreadChannel<N, P> {
         }
     }
 
+    /// The dispatcher of the thread that runs this channel.
+    pub(crate) fn dispatcher(&self) -> &Dispatcher {
+        &self.dispatcher
+    }
+
     /// The address of the peer of this channel, from any thread.
     ///
     /// It is the address that the channel was asked to connect to, or the address that its connection was accepted

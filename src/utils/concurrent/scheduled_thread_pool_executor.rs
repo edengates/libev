@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+use crate::entities::channel::concrete::ThreadChannel;
 use crate::handle::CompletionService;
 use crate::utils::concurrent::{CountingThreadFactory, ThreadPerTaskExecutor, ExecutorCompletionService};
 use futures_core::future::LocalBoxFuture;
@@ -21,6 +22,7 @@ use log::error;
 use rustc_hash::FxHashMap;
 use std::collections::BTreeMap;
 use std::panic::{self, AssertUnwindSafe};
+use std::ptr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -32,7 +34,10 @@ use std::{io, thread};
 #[derive(Clone)]
 pub struct ScheduledThreadPoolExecutor {
     count: Arc<AtomicUsize>,
+    // The shards can be shared with a pool of fewer of them, see `shard_by_id`. This one has `length` of them from `start`
     shards: Arc<[ExecutorCompletionService]>,
+    start: usize,
+    length: usize,
 }
 
 impl ScheduledThreadPoolExecutor {
@@ -72,27 +77,52 @@ impl ScheduledThreadPoolExecutor {
             shards.push(ExecutorCompletionService::with_factory(&manager, capacity, factory)?);
         }
 
+        let length = shards.len();
         Ok(Self {
             count: Arc::new(AtomicUsize::new(0)),
             shards: Arc::from(shards),
+            start: 0,
+            length,
         })
     }
 
     /// Returns one of the shards managed by this [`ScheduledThreadPoolExecutor`], in round-robin order.
     pub fn provide(&self) -> &ExecutorCompletionService {
         let count = self.count.fetch_add(1, Ordering::Relaxed);
-        let length = self.shards.len();
-        &self.shards[if length.is_power_of_two() { count & (length - 1) } else { count % length }]
+        let length = self.length;
+        &self.shards()[if length.is_power_of_two() { count & (length - 1) } else { count % length }]
     }
 
     /// Gets all shards bound to this [`ScheduledThreadPoolExecutor`].
     pub fn shards(&self) -> &[ExecutorCompletionService] {
-        &self.shards
+        &self.shards[self.start..self.start + self.length]
     }
 
     /// Returns the number of shards managed by this [`ScheduledThreadPoolExecutor`].
     pub fn shards_total(&self) -> usize {
-        self.shards.len()
+        self.length
+    }
+
+    /// Returns the id of the shard that runs the channel, which is its index in [`shards`](Self::shards), or `None` if
+    /// none of them does.
+    pub fn shard_id<N, P>(&self, channel: &ThreadChannel<N, P>) -> Option<usize> {
+        let port: &CompletionService = channel.dispatcher().port();
+        self.shards().iter().position(|shard| ptr::eq(shard.port(), port))
+    }
+
+    /// Returns a pool of the one shard with the id, or `None` if there is no shard with it.
+    ///
+    /// A socket manager that has this pool opens its channels on that shard. Together with [`shard_id`](Self::shard_id)
+    /// it opens a channel on the thread of another one. It is what a proxy needs, as the two connections that it
+    /// relays then do not have to hand their data over to another thread. The pool shares the shard with this one, it
+    /// does not create any.
+    pub fn shard_by_id(&self, id: usize) -> Option<Self> {
+        (id < self.length).then(|| Self {
+            count: Arc::new(AtomicUsize::new(0)),
+            shards: Arc::clone(&self.shards),
+            start: self.start + id,
+            length: 1,
+        })
     }
 }
 
@@ -242,6 +272,27 @@ mod tests {
     #[test]
     fn count() {
         assert_eq!(manager(0).shards_total(), default_shard_total());
+    }
+
+    #[test]
+    fn shard_by_id() {
+        let manager = manager(3);
+        assert!(manager.shard_by_id(3).is_none());
+        for id in 0..3 {
+            let shard = manager.shard_by_id(id).unwrap();
+            assert_eq!(shard.shards_total(), 1);
+            assert!(ptr::eq(&shard.shards()[0], &manager.shards()[id]));
+            // It has the one shard to give, however often it is asked
+            for _ in 0..3 {
+                assert!(ptr::eq(shard.provide(), &manager.shards()[id]));
+            }
+            // The ids of a pool of one shard are its own
+            assert!(ptr::eq(&shard.shard_by_id(0).unwrap().shards()[0], &manager.shards()[id]));
+            assert!(shard.shard_by_id(1).is_none());
+        }
+        // The pool that it was taken from keeps going round
+        assert!(ptr::eq(manager.provide(), &manager.shards()[0]));
+        assert!(ptr::eq(manager.provide(), &manager.shards()[1]));
     }
 
     #[cfg(windows)]

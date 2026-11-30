@@ -1357,6 +1357,65 @@ fn awaited_write_failure_closes_the_channel() {
     server.shutdown();
 }
 
+/// Tells the thread of the shard that runs the channel, and gives the channel away.
+#[derive(Clone)]
+struct ShardChannelAdapter {
+    callback: Sender<(thread::ThreadId, ThreadChannel<BytesMut, BytesMut>)>,
+}
+
+impl ListenerAdapter for ShardChannelAdapter {
+    async fn on_ready(&mut self, channel: &mut BufferedChannel) -> io::Result<()> {
+        self.callback.send((thread::current().id(), channel.thread_channel().clone())).ok();
+        Ok(())
+    }
+}
+
+#[test]
+fn shard_by_id() {
+    let pool = shard_manager(4);
+    let (sender, receiver) = mpsc::channel();
+    let server = DefaultSocketManagerBuilder::new()
+        .set_socket_pool(pool.clone())
+        .add_event_listener_provider(move || ShardChannelAdapter { callback: sender.clone() })
+        .build()
+        .unwrap();
+    let address = server.bind("127.0.0.1:0").unwrap();
+    // The connections are spread over the shards, so there are channels on several threads
+    let client = DefaultSocketManagerBuilder::new()
+        .set_socket_pool(shard_manager(1))
+        .add_event_listener(BufferForwardHandler)
+        .build()
+        .unwrap();
+    for _ in 0..8 {
+        client.connect(address).unwrap().get().unwrap();
+    }
+    // Something to connect to, which does not have to answer
+    let destination = TcpListener::bind("127.0.0.1:0").unwrap();
+
+    let other = shard_manager(1);
+    let mut threads = std::collections::HashSet::new();
+    for _ in 0..8 {
+        let (thread, channel) = receiver.recv_timeout(Duration::from_secs(5)).unwrap();
+        threads.insert(thread);
+        assert!(other.shard_id(&channel).is_none());
+        let id = pool.shard_id(&channel).unwrap();
+        let shard = pool.shard_by_id(id).unwrap();
+        assert_eq!(shard.shards_total(), 1);
+        assert!(std::ptr::eq(&pool.shards()[id], &shard.shards()[0]));
+
+        let (sender, opened) = mpsc::channel();
+        let manager = DefaultSocketManagerBuilder::new()
+            .set_socket_pool(shard)
+            .add_event_listener_provider(move || ShardChannelAdapter { callback: sender.clone() })
+            .build()
+            .unwrap();
+        manager.connect(destination.local_addr().unwrap()).unwrap().get().unwrap();
+        // The channel that was opened runs on the thread of the one that it was opened from, which is on the shard with the id
+        assert_eq!(opened.recv_timeout(Duration::from_secs(5)).unwrap().0, thread);
+    }
+    assert!(threads.len() > 1, "the connections were not spread over the shards: {threads:?}");
+}
+
 #[test]
 fn handler() {
     assert!(DefaultSocketManagerBuilder::new().build().is_err());
