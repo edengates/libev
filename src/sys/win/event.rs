@@ -51,6 +51,7 @@ impl Event {
 
     pub(crate) fn wrap(buffers: Vec<BytesMut>) -> Box<Self> {
         Box::new(Self {
+            // SAFETY: An all-zero `OVERLAPPED` is valid, it only has integers and a handle.
             overlapped: unsafe { mem::zeroed() },
             buffers,
             length: 0,
@@ -102,6 +103,7 @@ impl Event {
         F: FnOnce(&[WSABUF], *mut OVERLAPPED) -> i32,
     {
         self.opcode = opcode;
+        // SAFETY: An all-zero `OVERLAPPED` is valid, it only has integers and a handle.
         self.overlapped = unsafe { mem::zeroed() };
         match opcode {
             Event::READ | Event::ACCEPT => {
@@ -148,6 +150,8 @@ impl Event {
         packet.length = length;
         if packet.opcode == Event::READ {
             if let Some(buffer) = packet.buffers.first_mut() {
+                // SAFETY: The completion has no error, so the receive wrote `length` bytes at the start of the spare
+                // capacity that it was given, and they fit in it.
                 unsafe { buffer.advance_mut(length) }
             }
         }

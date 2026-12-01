@@ -49,7 +49,9 @@ pub struct Completion {
 
 impl Completion {
     pub(crate) fn new(mut request: Box<dyn Request>, transferred: usize) -> Self {
+        // SAFETY: The pointer is the `OVERLAPPED` inside of the request, which is owned here and lives as long as it.
         let status = unsafe { (*request.overlapped()).Internal } as NTSTATUS;
+        // SAFETY: It only converts the integer that it is given.
         let error = (status != 0).then(|| dos_error(unsafe { RtlNtStatusToDosError(status) }));
         Self { request, transferred, error }
     }

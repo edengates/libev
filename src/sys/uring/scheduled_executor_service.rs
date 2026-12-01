@@ -177,6 +177,8 @@ impl ScheduledExecutorService {
         let iovecs: Vec<IoSlice<'static>> = buffers
             .iter()
             .take(1024)
+            // SAFETY: The slices point into the heap of the buffers, which does not move with them. The buffers are
+            // kept in `writes` together with the slices, and are not changed or dropped until the write has completed.
             .map(|buffer| IoSlice::new(unsafe { slice::from_raw_parts(buffer.as_ptr(), buffer.len()) }))
             .collect();
         let writev = opcode::Writev::new(types::Fd(socket.as_raw_fd()), iovecs.as_ptr().cast(), iovecs.len() as u32);
@@ -247,6 +249,7 @@ mod tests {
             let Event::IoUring(packet) = data? else {
                 return Ok(false);
             };
+            // SAFETY: The result of a successful accept is a new descriptor, which nothing else owns.
             let stream = unsafe { TcpStream::from_raw_fd(packet.result()) };
             manager.register(Box::new(EchoChannel { stream }))?;
             manager.accept(&self.listener).map(|_| true)
