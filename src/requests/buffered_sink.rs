@@ -19,8 +19,8 @@ use crate::entities::channel::concrete::ThreadChannel;
 use crate::entities::channel::middleman::BufferedChannel;
 use crate::events::GenericEvent;
 use crate::requests::WriteCompletion;
-use crate::utils::{EventManager, EventQueue};
 use crate::utils::Buffer;
+use crate::utils::{EventManager, EventQueue};
 use bytes::BytesMut;
 use std::any::Any;
 use std::cell::RefCell;
@@ -80,7 +80,7 @@ pub trait Sink<T> {
 pub struct BufferedSink {
     socket_manager: SocketManager,
     buffer: Rc<RefCell<Buffer>>,
-    thread_channel: ThreadChannel,
+    thread_channel: ThreadChannel<BytesMut, BytesMut>,
     events: EventQueue,
 }
 
@@ -88,7 +88,7 @@ impl BufferedSink {
     pub(crate) fn new(
         socket_manager: &SocketManager,
         buffer: &Rc<RefCell<Buffer>>,
-        thread_channel: &ThreadChannel,
+        thread_channel: &ThreadChannel<BytesMut, BytesMut>,
         events: &EventQueue,
     ) -> Rc<Self> {
         Rc::new(Self {

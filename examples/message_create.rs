@@ -23,30 +23,36 @@ use std::{env, io};
 
 // Every channel uses its own clone of the listener, so it has to implement Clone
 #[derive(Clone)]
-struct BufferCreateExample {
+struct MessageCreateExample {
     content: String,
 }
 
-impl ListenerAdapter for BufferCreateExample {
+impl ListenerAdapter<BytesMut, BytesMut> for MessageCreateExample {
     // This overrides the method called on_ready in the ListenerAdapter trait
     // It gets called once the connection to the address is established
-    async fn on_ready(&mut self, channel: &mut BufferedChannel) -> io::Result<()> {
-        // send_buffer(...) creates a BufferCreateAction, nothing is sent until you queue it
+    async fn on_ready(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>) -> io::Result<()> {
+        // send_message(...) creates a MessageCreateAction, nothing is sent until you queue it
         // queue(...) sends the message to the next listener, or to the socket if there is none, and calls one of the
         // callbacks with the result. They run after on_ready has returned, so they can not borrow self: clone what
         // they need
         let content = self.content.clone();
-        channel.send_buffer(BytesMut::from(content.as_bytes())).queue(
+        channel.send_message(BytesMut::from(content.as_bytes())).queue(
             move |_| println!("[sent] {content}"),
             |error| eprintln!("The message could not be sent: {error}"),
         )
     }
 
     // Gets called for every reply of the address, this one prints it and closes the channel
-    async fn on_buffer_received(&mut self, channel: &mut BufferedChannel, message: BytesMut) -> io::Result<()> {
+    async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
         println!("[reply] {}", String::from_utf8_lossy(&message));
         channel.close();
         Ok(())
+    }
+
+    // This overrides the method called write in the ListenerAdapter trait
+    // It handles every message sent by the next listener, this one passes it on to the socket unchanged
+    async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.write(message)
     }
 }
 
@@ -58,7 +64,7 @@ fn main() -> io::Result<()> {
     // To start the socket manager, you have to use the DefaultSocketManagerBuilder.
     let manager = DefaultSocketManagerBuilder::new()
         // On this builder, you are adding all your event listeners and socket configuration
-        .add_event_listener(BufferCreateExample { content })
+        .add_event_listener(MessageCreateExample { content })
         // Once you're done configuring your socket manager, call build to start it.
         .build()?;
 

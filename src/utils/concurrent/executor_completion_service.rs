@@ -14,10 +14,10 @@
  * limitations under the License.
  */
 
-use crate::utils::concurrent::{DelayedCompletableFuture, ThreadPerTaskExecutor};
-use crate::handle::SocketHandler;
 use crate::handle::CompletionService;
-use crate::utils::concurrent::{Dispatcher, ScheduledExecutorService, SHUTDOWN, Task};
+use crate::handle::SocketHandler;
+use crate::utils::concurrent::{DelayedCompletableFuture, ThreadPerTaskExecutor};
+use crate::utils::concurrent::{Dispatcher, SHUTDOWN, ScheduledExecutorService, Task};
 use log::error;
 use std::future::Future;
 use std::io;
@@ -180,12 +180,12 @@ impl<F: FnOnce() -> Box<dyn SocketHandler>> Registration<F> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::utils::concurrent::CountingThreadFactory;
     use crate::handle::Completion;
     #[cfg(windows)]
     use crate::handle::event::Event;
     #[cfg(windows)]
     use crate::handle::socket;
+    use crate::utils::concurrent::CountingThreadFactory;
     use std::io::{Read, Write};
     use std::net::{TcpListener, TcpStream};
     #[cfg(unix)]
@@ -366,24 +366,24 @@ mod tests {
             data?;
             let (stream, _) = self.listener.accept()?;
             stream.set_nonblocking(true)?;
-            manager.register(Box::new(BufferCreateHandler { stream }))?;
+            manager.register(Box::new(MessageCreateHandler { stream }))?;
             Ok(true)
         }
 
         #[cfg(windows)]
         fn handle(&mut self, manager: &mut ScheduledExecutorService, data: Completion) -> io::Result<bool> {
             let stream = socket::accepted(&self.listener, &mut *Event::from_completion(data)?)?;
-            manager.register(Box::new(BufferCreateHandler { stream }))?;
+            manager.register(Box::new(MessageCreateHandler { stream }))?;
             manager.accept(&self.listener)?;
             Ok(true)
         }
     }
 
-    struct BufferCreateHandler {
+    struct MessageCreateHandler {
         stream: TcpStream,
     }
 
-    impl SocketHandler for BufferCreateHandler {
+    impl SocketHandler for MessageCreateHandler {
         #[cfg(unix)]
         fn socket(&self) -> BorrowedFd<'_> {
             self.stream.as_fd()

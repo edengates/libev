@@ -18,11 +18,12 @@ use crate::SocketManager;
 use crate::entities::channel::concrete::ThreadChannel;
 use crate::handle::socket;
 use crate::hooks::ListenerAdapter;
-use crate::utils::concurrent::ScheduledThreadPoolExecutor;
-use crate::utils::{InterfacedEventManager, EventManager, EventQueue, EventManagerProvider, EventManagerProxy};
 use crate::requests::BufferedSink;
 use crate::utils::Buffer;
+use crate::utils::concurrent::ScheduledThreadPoolExecutor;
 use crate::utils::config::{SocketConfig, ThreadingConfig};
+use crate::utils::{EventManager, EventManagerProvider, EventManagerProxy, EventQueue, InterfacedEventManager};
+use bytes::BytesMut;
 use std::any::Any;
 use std::cell::RefCell;
 use std::io;
@@ -31,7 +32,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 type PipelineFactory<P> =
-    Arc<dyn Fn(&SocketManager, &Rc<RefCell<Buffer>>, &ThreadChannel, &EventQueue) -> P + Send + Sync>;
+    Arc<dyn Fn(&SocketManager, &Rc<RefCell<Buffer>>, &ThreadChannel<BytesMut, BytesMut>, &EventQueue) -> P + Send + Sync>;
 
 /// Used to create new instances of [`SocketManager`].
 pub struct DefaultSocketManagerBuilder<P = Rc<BufferedSink>> {
@@ -349,7 +350,7 @@ impl<P: EventManager> DefaultSocketManagerBuilder<P> {
         L: ListenerAdapter<P::Output, O> + Clone + Sync + 'static,
         O: Any + Send,
     {
-        self.add_event_listener_provider(move || listener.clone())
+        self.add_event_listener_provider::<_, L, O>(move || listener.clone())
     }
 
     /// Like [`add_event_listener`](Self::add_event_listener), but the provider is called once for each new channel.

@@ -15,10 +15,10 @@
  */
 
 use crate::SocketManager;
-use crate::handle::SocketHandler;
 use crate::handle::Completion;
-use crate::handle::socket;
+use crate::handle::SocketHandler;
 use crate::handle::event::Event;
+use crate::handle::socket;
 use crate::handle::{SocketChannelMixin, SocketChannelState};
 use crate::utils::concurrent::{CompletableFuture, ScheduledExecutorService};
 use bytes::BytesMut;

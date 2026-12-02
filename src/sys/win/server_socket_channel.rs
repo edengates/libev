@@ -15,11 +15,11 @@
  */
 
 use crate::SocketManager;
-use crate::handle::{Completion, SocketHandler};
+use crate::handle::SocketChannel;
 use crate::handle::event::Event;
 use crate::handle::socket;
+use crate::handle::{Completion, SocketHandler};
 use crate::utils::concurrent::ScheduledExecutorService;
-use crate::handle::SocketChannel;
 use log::warn;
 use std::io;
 use std::net::TcpListener;

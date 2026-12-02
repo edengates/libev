@@ -16,7 +16,7 @@
 
 use crate::entities::channel::concrete::ThreadChannel;
 use crate::handle::CompletionService;
-use crate::utils::concurrent::{CountingThreadFactory, ThreadPerTaskExecutor, ExecutorCompletionService};
+use crate::utils::concurrent::{CountingThreadFactory, ExecutorCompletionService, ThreadPerTaskExecutor};
 use futures_core::future::LocalBoxFuture;
 use log::error;
 use rustc_hash::FxHashMap;
