@@ -27,12 +27,11 @@ use crate::utils::Buffer;
 use crate::utils::EventQueue;
 use std::any::Any;
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::io;
 use std::marker::PhantomData;
 use std::net::SocketAddr;
 use std::rc::Rc;
-use std::sync::{Arc, RwLock};
+use typedmap::TypedDashMap;
 
 /// Represents a channel that can have messages sent to it.
 ///
@@ -103,7 +102,7 @@ impl<N, P> BufferedChannel<N, P> {
     }
 
     /// The data mappings to use in [`SocketManager`], shared by all of its channels.
-    pub fn context_map(&self) -> &RwLock<HashMap<String, Arc<dyn Any + Send + Sync>>> {
+    pub fn context_map(&self) -> &TypedDashMap {
         self.socket_manager.context_map()
     }
 

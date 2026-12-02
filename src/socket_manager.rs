@@ -22,15 +22,14 @@ use crate::utils::concurrent::{CompletableFuture, ScheduledThreadPoolExecutor};
 use crate::utils::config::{SocketConfig, ThreadingConfig};
 use crate::utils::{EventManagerProvider, EventManagerProxy, EventQueue};
 use bytes::BytesMut;
-use std::any::Any;
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::io;
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::sync::mpsc::Receiver;
-use std::sync::{Arc, RwLock};
 use std::time::Duration;
+use typedmap::TypedDashMap;
 
 /// The core of libev. Acts as a manager for all channels. It binds sockets with [`bind`](Self::bind) and connects to
 /// peers with [`connect`](Self::connect).
@@ -45,7 +44,7 @@ struct SocketManagerImpl {
     threading_config: ThreadingConfig,
     socket_config: SocketConfig,
     provider: EventManagerProvider,
-    context_map: RwLock<HashMap<String, Arc<dyn Any + Send + Sync>>>,
+    context_map: TypedDashMap,
     channel_cache: ChannelCacheView,
 }
 
@@ -60,7 +59,7 @@ impl SocketManager {
                 threading_config,
                 socket_config,
                 provider,
-                context_map: RwLock::default(),
+                context_map: TypedDashMap::new(),
                 channel_cache: ChannelCacheView::default(),
             }),
         }
@@ -177,7 +176,7 @@ impl SocketManager {
     }
 
     /// The data mappings to use in this [`SocketManager`], shared by all its channels.
-    pub fn context_map(&self) -> &RwLock<HashMap<String, Arc<dyn Any + Send + Sync>>> {
+    pub fn context_map(&self) -> &TypedDashMap {
         &self.inner.context_map
     }
 

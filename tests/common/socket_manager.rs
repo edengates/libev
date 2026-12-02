@@ -13,9 +13,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-
 use bytes::BytesMut;
-use libev::DefaultSocketManagerBuilder;
 use libev::entities::ISnowflake;
 use libev::entities::channel::concrete::ThreadChannel;
 use libev::entities::channel::middleman::BufferedChannel;
@@ -23,6 +21,7 @@ use libev::events::GenericEvent;
 use libev::hooks::ListenerAdapter;
 use libev::requests::sockactions::SocketAction;
 use libev::utils::concurrent::ScheduledThreadPoolExecutor;
+use libev::{DefaultSocketManagerBuilder, SocketManager};
 use socket2::{Domain, Socket, Type};
 use std::io::{self, Read, Write};
 use std::mem;
@@ -32,6 +31,7 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Barrier};
 use std::thread;
 use std::time::{Duration, Instant};
+use typedmap::TypedMapKey;
 
 #[derive(Clone)]
 struct BufferForwardHandler;
@@ -1543,7 +1543,7 @@ impl ListenerAdapter<String, String> for WriteResultHandler {
     }
 }
 
-fn write_results(await_bad: bool) -> (mpsc::Receiver<Result<(), io::ErrorKind>>, TcpStream, libev::SocketManager) {
+fn write_results(await_bad: bool) -> (mpsc::Receiver<Result<(), io::ErrorKind>>, TcpStream, SocketManager) {
     let (sender, receiver) = mpsc::channel();
     let server = DefaultSocketManagerBuilder::new()
         .set_socket_pool(shard_manager(1))
@@ -1699,17 +1699,63 @@ fn builder() {
     assert_eq!(manager.timeout(), Duration::from_secs(11));
 }
 
+#[derive(Hash, PartialEq, Eq, Clone)]
+struct TestId {
+    key: String,
+}
+
+impl TestId {
+    fn new(key: &str) -> Self {
+        Self { key: key.to_string() }
+    }
+}
+
+impl TypedMapKey for TestId {
+    type Value = Arc<u32>;
+}
+
 #[test]
 fn context_map() {
+    let key = TestId::new("id");
+
     let manager = DefaultSocketManagerBuilder::new()
         .set_socket_pool(shard_manager(1))
         .add_event_listener(BufferForwardHandler)
         .build()
         .unwrap();
-    manager.context_map().write().unwrap().insert(String::from("id"), Arc::new(7u32));
-    let value = manager.clone().context_map().read().unwrap().get("id").cloned().unwrap();
-    assert!(value.clone().downcast::<String>().is_err());
-    assert_eq!(*value.downcast::<u32>().unwrap(), 7);
+    manager.context_map().insert(key.clone(), Arc::new(7u32));
+    let value = manager.clone().context_map()
+        .get(&key)
+        .map(|value| Arc::clone(&*value))
+        .unwrap();
+
+    assert_eq!(*value, 7);
+}
+
+#[test]
+fn context_map_supports_multiple_keys() {
+    let first = TestId::new("user");
+    let second = TestId::new("session");
+
+    let manager = DefaultSocketManagerBuilder::new()
+        .set_socket_pool(shard_manager(1))
+        .add_event_listener(BufferForwardHandler)
+        .build()
+        .unwrap();
+    manager.context_map().insert(first.clone(), Arc::new(10u32));
+    manager.context_map().insert(second.clone(), Arc::new(20u32));
+
+    assert_eq!(context_value(&manager, &first), 10);
+    assert_eq!(context_value(&manager, &second), 20);
+}
+
+fn context_value(socket_manager: &SocketManager, key: &TestId) -> u32 {
+    let value = socket_manager
+        .context_map()
+        .get(key)
+        .unwrap();
+
+    *value.as_ref()
 }
 
 #[test]
