@@ -16,7 +16,7 @@
 
 use std::io;
 
-/// Reports what happened to a message that was written to a [`Sink`].
+/// Reports what happened to a message that was written to a [`BufferedChannel`].
 ///
 /// The listener below the writer completes it once its [`write`] has returned: with `Ok(())` when it has handled the
 /// message and passed its result on to the next handler, or with the error that its [`write`] returned. An error that
@@ -25,7 +25,7 @@ use std::io;
 /// It is completed exactly once. If the channel is closed before the message was handled, it is completed with
 /// [`NotConnected`].
 ///
-/// [`Sink`]: crate::requests::Sink
+/// [`BufferedChannel`]: crate::entities::channel::middleman::BufferedChannel
 /// [`write`]: crate::hooks::ListenerAdapter::write
 /// [`NotConnected`]: io::ErrorKind::NotConnected
 #[must_use]

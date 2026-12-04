@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 use bytes::BytesMut;
+use futures_sink::Sink;
 use libev::entities::ISnowflake;
 use libev::entities::channel::concrete::ThreadChannel;
 use libev::entities::channel::middleman::BufferedChannel;
@@ -26,9 +27,11 @@ use socket2::{Domain, Socket, Type};
 use std::io::{self, Read, Write};
 use std::mem;
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::pin::Pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Barrier};
+use std::task::{Context, Poll, Waker};
 use std::thread;
 use std::time::{Duration, Instant};
 use typedmap::TypedMapKey;
@@ -1646,6 +1649,56 @@ fn on_generic_event() {
     client.write_all(b"ping").unwrap();
     client.read_exact(&mut received).unwrap();
     assert_eq!(&received, b"PING!");
+}
+
+/// Echoes the message through the [`Sink`] of the channel and closes it, then reports whether it is still ready.
+#[derive(Clone)]
+struct SinkAdapter {
+    callback: Sender<Option<io::ErrorKind>>,
+}
+
+impl EventListener<BytesMut, BytesMut> for SinkAdapter {}
+
+impl ListenerAdapter<BytesMut, BytesMut> for SinkAdapter {
+    async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        let mut context = Context::from_waker(Waker::noop());
+        let mut sink = Pin::new(channel);
+        if let Poll::Ready(result) = sink.as_mut().poll_ready(&mut context) {
+            result?;
+        }
+        sink.as_mut().start_send(message)?;
+        let _ = sink.as_mut().poll_flush(&mut context);
+        let _ = sink.as_mut().poll_close(&mut context);
+        let closed = match sink.as_mut().poll_ready(&mut context) {
+            Poll::Ready(Err(error)) => Some(error.kind()),
+            _ => None,
+        };
+        self.callback.send(closed).ok();
+        Ok(())
+    }
+
+    async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.write(message)
+    }
+}
+
+#[test]
+fn sink() {
+    let (sender, receiver) = mpsc::channel();
+    let server = DefaultSocketManagerBuilder::new()
+        .set_socket_pool(shard_manager(1))
+        .add_event_listener(SinkAdapter { callback: sender })
+        .build()
+        .unwrap();
+    let address = server.bind("127.0.0.1:0").unwrap();
+
+    let mut client = TcpStream::connect(address).unwrap();
+    client.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    client.write_all(b"ping").unwrap();
+    let mut received = Vec::new();
+    client.read_to_end(&mut received).unwrap();
+    assert_eq!(received, b"ping");
+    assert_eq!(receiver.recv_timeout(Duration::from_secs(5)).unwrap(), Some(io::ErrorKind::NotConnected));
 }
 
 /// Encodes the strings, except "bad" which it refuses to write.

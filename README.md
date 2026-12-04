@@ -206,6 +206,9 @@ This could then be used in code:
 greet(channel, target).queue(|result| println!("{result}"), |_| ())?;
 ```
 
+Every `BufferedChannel` is also a `Sink` of [futures-sink](https://docs.rs/futures-sink), so with the `SinkExt` trait of
+the [futures](https://docs.rs/futures) crate you can send a message with `channel.send(message).await`.
+
 ## Using Events
 
 Your listeners have to implement the `EventListener` trait, which handles any `GenericEvent` fired by the previous
