@@ -44,6 +44,7 @@ pub struct EventArray {
 impl EventArray {
     pub(crate) fn new(_port: &CompletionService, capacity: usize) -> Self {
         Self {
+            // SAFETY: An all-zero `OVERLAPPED_ENTRY` is valid, it only has integers and pointers.
             entries: vec![unsafe { mem::zeroed() }; capacity.max(1)],
             requests: FxHashMap::default(),
         }
@@ -81,6 +82,9 @@ impl ScheduledExecutorService {
     pub(crate) fn read<S: AsRawSocket>(&mut self, socket: &S, packet: Box<Event>) -> io::Result<()> {
         self.submit(packet, Event::READ, |buffers, overlapped| {
             let mut flags = 0;
+            // SAFETY: The buffer and the `overlapped` are inside of the boxed request, which is kept in `requests`
+            // until the operation has completed, so they do not move or get released while the system uses them. The
+            // array of the buffers is only needed during the call.
             unsafe {
                 WSARecv(
                     socket.as_raw_socket() as SOCKET,
@@ -96,6 +100,8 @@ impl ScheduledExecutorService {
     }
 
     pub(crate) fn write<S: AsRawSocket>(&mut self, socket: &S, packet: Box<Event>) -> io::Result<()> {
+        // SAFETY: The same as for `WSARecv` above: the buffers and the `overlapped` stay in the boxed request until the
+        // operation has completed.
         self.submit(packet, Event::WRITE, |buffers, overlapped| unsafe {
             WSASend(
                 socket.as_raw_socket() as SOCKET,
@@ -116,6 +122,8 @@ impl ScheduledExecutorService {
         packet.set_socket(socket.into());
         self.submit(packet, Event::ACCEPT, |buffers, overlapped| {
             let mut received = 0;
+            // SAFETY: The buffer has room for the two addresses and, with the `overlapped` and the new socket, it stays
+            // in the boxed request until the accept has completed. The `received` is only written during the call.
             let data = unsafe {
                 AcceptEx(
                     listener.as_raw_socket() as SOCKET,
@@ -146,6 +154,8 @@ impl ScheduledExecutorService {
             Event::wrap(vec![socket_address(address)]),
             Event::CONNECT,
             |buffers, overlapped| {
+                // SAFETY: The `function` is `ConnectEx` of this socket. The address, which is the buffer, and the
+                // `overlapped` stay in the boxed request until the connect has completed.
                 let data = unsafe {
                     function(
                         socket,
@@ -184,14 +194,20 @@ impl ScheduledExecutorService {
         F: FnOnce(&mut R) -> i32,
     {
         let request = Box::into_raw(request);
+        // SAFETY: The pointer comes from `Box::into_raw` just above, so it is valid and nothing else refers to it.
         let response = call(unsafe { &mut *request });
         if response == SOCKET_ERROR {
+            // SAFETY: It takes no arguments, and the last error is the one of this thread.
             let code = unsafe { WSAGetLastError() };
             if code != WSA_IO_PENDING {
+                // SAFETY: The pointer comes from `Box::into_raw` above, and it is not used again. The operation did not
+                // start, so the system does not refer to the request.
                 drop(unsafe { Box::from_raw(request) });
                 return Err(io::Error::from_raw_os_error(code));
             }
         }
+        // SAFETY: The pointer comes from `Box::into_raw` above and this is the only place that takes it back, as the
+        // branch above returned. It is the same allocation, so the `overlapped` that the system refers to does not move.
         let mut request: Box<dyn Request> = unsafe { Box::from_raw(request) };
         self.array.requests.insert(request.overlapped() as usize, request);
         Ok(())
@@ -239,6 +255,8 @@ fn connect_ex(socket: SOCKET) -> io::Result<LPFN_CONNECTEX> {
     }
     let mut function: LPFN_CONNECTEX = None;
     let mut returned = 0;
+    // SAFETY: The GUID and the `function` are valid for the sizes that are given. There is no `overlapped` and no
+    // completion routine, so the call is done when it returns.
     let data = unsafe {
         WSAIoctl(
             socket,
@@ -317,6 +335,7 @@ mod tests {
     }
 
     fn on_success(manager: &mut ScheduledExecutorService) -> io::Result<Box<Event>> {
+        // SAFETY: An all-zero `OVERLAPPED_ENTRY` is valid, it only has integers and pointers.
         let mut entries: [OVERLAPPED_ENTRY; 4] = unsafe { mem::zeroed() };
         assert_eq!(manager.port.poll(&mut entries, 1000)?, 1);
         assert_eq!(entries[0].lpCompletionKey, 2);
@@ -428,9 +447,11 @@ mod tests {
                 .set_max_reconnect_delay(Duration::from_millis(100))
         });
         listener();
+        // SAFETY: The arguments are plain values, and there is no protocol information.
         let socket = unsafe {
             WSASocketW(AF_INET as i32, SOCK_STREAM, IPPROTO_TCP, ptr::null(), 0, WSA_FLAG_OVERLAPPED)
         };
+        // SAFETY: The socket was just created by the call above, and nothing else owns it.
         let unbound = unsafe { TcpListener::from_raw_socket(socket as RawSocket) };
         let mut manager = manager();
         manager.register(Box::new(ServerSocketChannel::new(unbound, socket_manager))).unwrap();

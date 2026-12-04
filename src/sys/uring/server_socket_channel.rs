@@ -69,6 +69,8 @@ impl SocketHandler for ServerSocketChannel {
     fn handle(&mut self, manager: &mut ScheduledExecutorService, data: io::Result<Event>) -> io::Result<bool> {
         self.queued -= 1;
         if let Ok(Event::IoUring(packet)) = data {
+            // SAFETY: The data is `Ok` only if the result is not negative. For an accept that is a new descriptor,
+            // which nothing else owns.
             let stream = unsafe { TcpStream::from_raw_fd(packet.result()) };
             let socket_manager = self.socket_manager.clone();
             let worker = self.socket_manager.worker_pool().provide();

@@ -43,7 +43,10 @@ pub struct CompletionService {
     is_disabled: bool,
 }
 
+// SAFETY: Only the thread of the executor that owns the service uses the ring and `event_value`, the other threads
+// only call `wakeup`, which writes to the eventfd and uses atomics.
 unsafe impl Send for CompletionService {}
+// SAFETY: The same as for `Send`, a shared reference is only used to call `wakeup` from the other threads.
 unsafe impl Sync for CompletionService {}
 
 impl CompletionService {
@@ -105,6 +108,8 @@ impl CompletionService {
     }
 
     pub(crate) fn poll<F: FnMut(i32, u32, u64)>(&self, timeout: u32, mut callback: F) -> io::Result<usize> {
+        // SAFETY: The thread of the executor is the only one that reads the completion queue, and this queue is gone
+        // before `process` creates the next one.
         if unsafe { self.ring.completion_shared() }.is_empty() {
             if !self.is_reading.swap(true, Ordering::Relaxed) {
                 let event_value = self.event_value.get().cast::<u8>();
@@ -138,9 +143,13 @@ impl CompletionService {
     }
 
     pub(crate) fn enqueue_sqe(&self, sqe: squeue::Entry) -> io::Result<()> {
+        // SAFETY: The thread of the executor is the only one that pushes to the submission queue, and `submit` only
+        // reads the queue.
         if unsafe { self.ring.submission_shared() }.is_full() && self.submit()? == 0 {
             return Err(io::ErrorKind::WouldBlock.into());
         }
+        // SAFETY: The same as above. The `sqe` only refers to memory that the caller keeps alive until its completion
+        // is read.
         unsafe { self.ring.submission_shared().push(&sqe) }.map_err(|_| io::ErrorKind::WouldBlock.into())
     }
 
@@ -158,6 +167,8 @@ impl CompletionService {
     }
 
     pub(crate) fn process<F: FnMut(i32, u32, u64)>(&self, mut callback: F) -> usize {
+        // SAFETY: The thread of the executor is the only one that reads the completion queue, and `process` is only
+        // called from `poll` and `drop`, never from a callback that runs while this queue is alive.
         let mut queue = unsafe { self.ring.completion_shared() };
         let mut total = 0;
         while let Some(cqe) = queue.next() {
@@ -193,11 +204,16 @@ impl Drop for CompletionService {
 
 fn probe(submitter: &Submitter<'_>) -> io::Result<()> {
     let layout = Layout::from_size_align(mem::size_of::<BufRingEntry>(), 4096).map_err(|_| io::ErrorKind::InvalidInput)?;
+    // SAFETY: The size of the layout is not zero, it is the size of one `BufRingEntry`.
     let ring = unsafe { alloc::alloc_zeroed(layout) };
     if ring.is_null() {
         return Err(io::ErrorKind::OutOfMemory.into());
     }
+    // SAFETY: The memory is zeroed, aligned to a page and has room for the one entry that is registered, and it is
+    // not freed while it is registered.
     if let Err(error) = unsafe { submitter.register_buf_ring_with_flags(ring as u64, 1, 0, 0) } {
+        // SAFETY: The ring was allocated above with this layout, and the registration failed, so the kernel does not
+        // refer to it.
         unsafe { alloc::dealloc(ring, layout) };
         return Err(match error.kind() {
             io::ErrorKind::InvalidInput => io::ErrorKind::Unsupported.into(),
@@ -205,6 +221,8 @@ fn probe(submitter: &Submitter<'_>) -> io::Result<()> {
         });
     }
     if submitter.unregister_buf_ring(0).is_ok() {
+        // SAFETY: The ring was allocated above with this layout, and it is unregistered, so the kernel does not refer
+        // to it anymore. If it could not be unregistered, it is leaked on purpose.
         unsafe { alloc::dealloc(ring, layout) };
     }
     Ok(())
@@ -224,13 +242,21 @@ impl BufferRing {
         let handle::CompletionService::IoUring(uring) = &**port else {
             return Err(io::ErrorKind::Unsupported.into());
         };
+        if entries == 0 {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
         let layout = Layout::from_size_align(entries as usize * mem::size_of::<BufRingEntry>(), 4096)
             .map_err(|_| io::ErrorKind::InvalidInput)?;
+        // SAFETY: The size of the layout is not zero, as the `entries` is not.
         let ring = unsafe { alloc::alloc_zeroed(layout) }.cast::<BufRingEntry>();
         if ring.is_null() {
             return Err(io::ErrorKind::OutOfMemory.into());
         }
+        // SAFETY: The memory is zeroed, aligned to a page and has room for the `entries` that are registered, and it
+        // is only freed once it is unregistered, see `drop`.
         if let Err(error) = unsafe { uring.submitter().register_buf_ring_with_flags(ring as u64, entries, 0, 0) } {
+            // SAFETY: The ring was allocated above with this layout, and the registration failed, so the kernel does
+            // not refer to it.
             unsafe { alloc::dealloc(ring.cast(), layout) };
             return Err(error);
         }
@@ -254,6 +280,8 @@ impl BufferRing {
 
     pub(crate) fn use_buffer(&mut self, bid: u16, read: usize) -> Option<BytesMut> {
         let mut buffer = self.buffers.get_mut(bid as usize)?.take()?;
+        // SAFETY: The `read` is the result of the receive that filled this buffer, so the kernel wrote that many bytes
+        // at its start, and it can not be more than the capacity that the kernel was given.
         unsafe { buffer.set_len(read.min(buffer.capacity())) };
         self.fill(bid);
         Some(buffer)
@@ -262,6 +290,8 @@ impl BufferRing {
     fn fill(&mut self, bid: u16) {
         let mut buffer = BytesMut::with_capacity(self.buffer_size);
         let tail = self.tail().load(Ordering::Relaxed);
+        // SAFETY: The `entries` is a power of two, so the index is below it and the entry is inside of the ring. The
+        // kernel only reads the entries before the tail that is published below, so nothing else uses this one.
         let entry = unsafe { &mut *self.ring.add((tail & (self.entries - 1)) as usize) };
         entry.set_addr(buffer.spare_capacity_mut().as_mut_ptr() as u64);
         entry.set_len(buffer.capacity() as u32);
@@ -271,6 +301,8 @@ impl BufferRing {
     }
 
     fn tail(&self) -> &AtomicU16 {
+        // SAFETY: The tail is inside of the ring, which lives as long as `self`, it is aligned for a `u16`, and it is
+        // only accessed atomically, here and by the kernel.
         unsafe { &*BufRingEntry::tail(self.ring).cast::<AtomicU16>() }
     }
 }
@@ -281,6 +313,8 @@ impl Drop for BufferRing {
             return;
         };
         if uring.submitter().unregister_buf_ring(self.group()).is_ok() {
+            // SAFETY: The ring was allocated with this layout, and it is unregistered, so the kernel does not refer to
+            // it anymore.
             unsafe { alloc::dealloc(self.ring.cast(), self.layout) };
         } else {
             mem::forget(mem::take(&mut self.buffers));
@@ -357,6 +391,12 @@ mod tests {
     fn receive(manager: &CompletionService, buffer_ring: &BufferRing, stream: &TcpStream) {
         let recv = opcode::Recv::new(types::Fd(stream.as_raw_fd()), ptr::null_mut(), 0).buf_group(buffer_ring.group());
         manager.enqueue_sqe(recv.build().flags(squeue::Flags::BUFFER_SELECT).user_data(5)).unwrap();
+    }
+
+    #[test]
+    fn buffer_ring_without_entries() {
+        let port = Arc::new(CompletionService::new_factory()(8).unwrap());
+        assert_eq!(BufferRing::new(&port, 0, 16).err().map(|error| error.kind()), Some(io::ErrorKind::InvalidInput));
     }
 
     #[test]

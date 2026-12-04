@@ -66,6 +66,7 @@ impl CompletionService {
         let deadline = (timeout != u32::MAX).then(|| Instant::now() + Duration::from_millis(timeout as u64));
         loop {
             let delay = deadline.map(|deadline| deadline.saturating_duration_since(Instant::now()));
+            // SAFETY: The changelist is empty, so there is no descriptor in it that has to stay valid.
             match unsafe { kqueue::kevent(&self.kqueue_fd, &[], &mut *entries, delay) } {
                 Ok(count) => return Ok(count),
                 Err(Errno::INTR) => {}
@@ -94,6 +95,8 @@ impl CompletionService {
     }
 
     fn execute(&self, change: Event) -> io::Result<()> {
+        // SAFETY: The user events refer to no descriptor. The descriptor of a socket event is valid while it is
+        // registered, as closing it removes the event from the kqueue.
         match unsafe { kqueue::kevent(&self.kqueue_fd, &[change], &mut [] as &mut [Event], None) } {
             // When kevent() call fails with EINTR error, all changes in the changelist have been applied.
             Ok(_) | Err(Errno::INTR) => Ok(()),
@@ -118,6 +121,7 @@ mod tests {
     use std::net::{TcpListener, TcpStream};
 
     fn entries() -> [Event; 4] {
+        // SAFETY: An all-zero `kevent` is valid, it only has integers and a pointer.
         unsafe { mem::zeroed() }
     }
 

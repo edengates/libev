@@ -71,6 +71,8 @@ fn set_option<T>(socket: &impl AsRawSocket, name: i32, value: Option<&T>) -> io:
         Some(value) => ((value as *const T).cast(), size_of::<T>() as i32),
         None => (ptr::null(), 0),
     };
+    // SAFETY: The socket is borrowed for the call, and the value is either null with the length `0`, or a `T` that is
+    // valid for the length that is given.
     let data = unsafe { setsockopt(socket.as_raw_socket() as SOCKET, SOL_SOCKET, name, value, length) };
     if data == SOCKET_ERROR {
         Err(last_error())
@@ -85,11 +87,14 @@ pub(crate) fn socket(ipv4: bool) -> io::Result<Socket> {
 
 pub(crate) fn socket_address(address: &SocketAddr) -> BytesMut {
     let address = SockAddr::from(*address);
+    // SAFETY: The address is initialized for its length, and it lives until the bytes are copied.
     BytesMut::from(unsafe { slice::from_raw_parts(address.as_ptr().cast::<u8>(), address.len() as usize) })
 }
 
 pub(crate) fn receive(stream: &TcpStream, buffer: &mut BytesMut) -> io::Result<usize> {
     let length = SockRef::from(stream).recv(buffer.spare_capacity_mut())?;
+    // SAFETY: The receive wrote `length` bytes at the start of the spare capacity, so they are initialized and fit in
+    // the capacity.
     unsafe { buffer.set_len(buffer.len() + length) };
     Ok(length)
 }
@@ -106,6 +111,7 @@ pub(crate) fn init(
 }
 
 pub(crate) fn last_error() -> io::Error {
+    // SAFETY: It takes no arguments, and the last error is the one of this thread.
     io::Error::from_raw_os_error(unsafe { WSAGetLastError() })
 }
 

@@ -29,6 +29,7 @@ pub struct EventArray {
 impl EventArray {
     pub(crate) fn new(_port: &CompletionService, capacity: usize) -> Self {
         Self {
+            // SAFETY: An all-zero `kevent` is valid, it only has integers and a pointer.
             entries: vec![unsafe { mem::zeroed() }; capacity.max(1)],
         }
     }

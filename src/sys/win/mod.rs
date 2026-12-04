@@ -34,6 +34,8 @@ pub fn set_power_suppressed(is_power_suppressed_enabled: bool) {
         ControlMask: if is_power_suppressed_enabled { 0 } else { THREAD_POWER_THROTTLING_EXECUTION_SPEED },
         StateMask: 0,
     };
+    // SAFETY: The handle is the pseudo handle of the current thread, and the state is valid for the size that is
+    // given.
     unsafe {
         SetThreadInformation(
             GetCurrentThread(),
@@ -91,6 +93,8 @@ mod tests {
             ControlMask: 0,
             StateMask: 0,
         };
+        // SAFETY: The handle is the pseudo handle of the current thread, and the state is valid to write for the size
+        // that is given.
         let data = unsafe {
             GetThreadInformation(
                 GetCurrentThread(),

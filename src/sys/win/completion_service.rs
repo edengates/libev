@@ -35,15 +35,18 @@ impl CompletionService {
 
     /// Creates a new IOCP instance.
     pub fn new() -> io::Result<Self> {
+        // SAFETY: It creates a new port, so there is no handle or pointer that has to be valid.
         let handle = unsafe { CreateIoCompletionPort(INVALID_HANDLE_VALUE, ptr::null_mut(), 0, 1) };
         if handle.is_null() {
             Err(io::Error::last_os_error())
         } else {
+            // SAFETY: The handle is the new port from the call above, which nothing else owns.
             Ok(Self { handle: unsafe { OwnedHandle::from_raw_handle(handle) } })
         }
     }
 
     pub(crate) fn wakeup(&self, id: usize) -> io::Result<()> {
+        // SAFETY: The handle is the port that `self` owns, and there is no `OVERLAPPED` to be valid.
         let status = unsafe { PostQueuedCompletionStatus(self.handle.as_raw_handle(), 0, id, ptr::null_mut()) };
         if status == 0 {
             Err(io::Error::last_os_error())
@@ -54,6 +57,8 @@ impl CompletionService {
 
     pub(crate) fn poll(&self, entries: &mut [OVERLAPPED_ENTRY], timeout: u32) -> io::Result<usize> {
         let mut count = 0;
+        // SAFETY: The handle is the port that `self` owns, the entries are valid for the length that is given, and
+        // `count` is valid for the call.
         let data: i32 = unsafe {
             GetQueuedCompletionStatusEx(
                 self.handle.as_raw_handle(),
@@ -76,6 +81,7 @@ impl CompletionService {
     }
 
     pub(crate) fn register<S: AsRawSocket>(&self, socket: &S, id: usize) -> io::Result<()> {
+        // SAFETY: The socket is borrowed for the call, and the port is the one that `self` owns.
         let handle = unsafe {
             CreateIoCompletionPort(socket.as_raw_socket() as HANDLE, self.handle.as_raw_handle(), id, 0)
         };
@@ -94,6 +100,7 @@ mod tests {
     use std::net::TcpListener;
 
     fn entries() -> [OVERLAPPED_ENTRY; 4] {
+        // SAFETY: An all-zero `OVERLAPPED_ENTRY` is valid, it only has integers and pointers.
         unsafe { mem::zeroed() }
     }
 

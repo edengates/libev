@@ -49,6 +49,7 @@ pub(crate) fn somaxconn() -> i32 {
     let name = c"kern.ipc.soacceptqueue";
     let mut somaxconn: libc::c_int = 0;
     let mut length = std::mem::size_of::<libc::c_int>();
+    // SAFETY: The name is a C string, the old value is a `c_int` with its size in `length`, and no new value is given.
     let data = unsafe {
         libc::sysctlbyname(name.as_ptr(), (&raw mut somaxconn).cast(), &mut length, std::ptr::null_mut(), 0)
     };
@@ -133,6 +134,8 @@ pub(crate) fn receive(stream: &TcpStream, buffer: &mut BytesMut) -> io::Result<u
     loop {
         match SockRef::from(stream).recv(buffer.spare_capacity_mut()) {
             Ok(length) => {
+                // SAFETY: The receive wrote `length` bytes at the start of the spare capacity, so they are initialized
+                // and fit in the capacity.
                 unsafe { buffer.set_len(buffer.len() + length) };
                 return Ok(length);
             }

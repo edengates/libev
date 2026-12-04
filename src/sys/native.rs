@@ -157,7 +157,7 @@ mod linux {
         pub(crate) fn new(port: &Arc<CompletionService>, capacity: usize) -> Self {
             let buffer_ring_entries = match &**port {
                 CompletionService::IoUring(ring) => {
-                    ring.enable().ok().map(|_| capacity.max(2).next_power_of_two() as u16)
+                    ring.enable().ok().map(|_| capacity.clamp(2, 1 << 15).next_power_of_two() as u16)
                 }
                 CompletionService::Epoll(_) => None,
             };
