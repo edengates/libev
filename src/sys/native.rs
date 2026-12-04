@@ -81,7 +81,7 @@ mod linux {
     pub mod event {
         use super::super::{epoll, uring};
 
-        /// A completed operation of io_uring, or the readiness of a socket reported by epoll.
+        /// A completed operation of io_uring, or the state of a socket reported by epoll.
         pub enum Event {
             Epoll(epoll::event::Event),
             IoUring(uring::event::Event),
@@ -209,7 +209,7 @@ mod linux {
             }
         }
 
-        /// Closes all handlers and waits for the operations that are still in flight.
+        /// Closes all handlers and waits for the operations that are still pending.
         pub fn close(&mut self) {
             self.close_sockets();
             if let CompletionService::IoUring(port) = &*Arc::clone(&self.port) {

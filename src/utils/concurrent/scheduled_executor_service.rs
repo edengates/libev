@@ -160,8 +160,8 @@ impl ScheduledExecutorService {
         WORKER.with_borrow(|worker| worker.as_ref().is_some_and(|worker| Arc::ptr_eq(worker.dispatcher.port(), port)))
     }
 
-    /// Makes the channel reachable by its `id` for [`execute_channel`](Self::execute_channel), on behalf of the
-    /// handler that is being handled.
+    /// Makes the channel reachable by its `id` for [`execute_channel`](Self::execute_channel), for the handler
+    /// that is being handled.
     pub fn add_channel(&mut self, id: u64, channel: Rc<dyn ChannelMixin>) {
         self.channels.insert(id, (self.socket_id, channel));
     }

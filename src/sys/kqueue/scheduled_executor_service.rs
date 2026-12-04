@@ -37,7 +37,7 @@ impl EventArray {
 
 impl ScheduledExecutorService {
     /// The number of operations that have been submitted and have not completed yet, always `0` as kqueue only
-    /// reports the readiness of sockets.
+    /// reports the state of sockets.
     pub fn pending(&self) -> usize {
         0
     }

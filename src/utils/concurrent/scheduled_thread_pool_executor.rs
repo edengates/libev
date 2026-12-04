@@ -86,7 +86,7 @@ impl ScheduledThreadPoolExecutor {
         })
     }
 
-    /// Returns one of the shards managed by this [`ScheduledThreadPoolExecutor`], in round-robin order.
+    /// Returns the next shard managed by this [`ScheduledThreadPoolExecutor`], starting over after the last one.
     pub fn provide(&self) -> &ExecutorCompletionService {
         let count = self.count.fetch_add(1, Ordering::Relaxed);
         let length = self.length;
@@ -110,12 +110,14 @@ impl ScheduledThreadPoolExecutor {
         self.shards().iter().position(|shard| ptr::eq(shard.port(), port))
     }
 
-    /// Returns a pool of the one shard with the id, or `None` if there is no shard with it.
+    /// This returns a pool of the shard which has the same id as the one provided.
+    ///
+    /// If there is no shard with an id that matches the provided one, this will return `None`.
     ///
     /// A socket manager that has this pool opens its channels on that shard. Together with [`shard_id`](Self::shard_id)
-    /// it opens a channel on the thread of another one. It is what a proxy needs, as the two connections that it
-    /// relays then do not have to hand their data over to another thread. The pool shares the shard with this one, it
-    /// does not create any.
+    /// it opens a channel on the thread of another one. It is what a proxy needs, as it can then forward the data of
+    /// its two connections without handing it over to another thread. The pool shares the shard with this one, it does
+    /// not create any.
     pub fn shard_by_id(&self, id: usize) -> Option<Self> {
         (id < self.length).then(|| Self {
             count: Arc::new(AtomicUsize::new(0)),

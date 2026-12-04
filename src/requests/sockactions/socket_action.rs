@@ -164,8 +164,8 @@ pub trait SocketAction<T>: Sized {
     /// The `flat_map` function is applied to the result of this action and must return a [`SocketAction`], `O` is the
     /// target output type. Returns a [`SocketAction`] for the mapped type.
     ///
-    /// The second action is created from the result of the first one and usually borrows another channel, so
-    /// [`queue`](Self::queue) can not wait for the listeners: it completes both actions right away, and its callbacks
+    /// The second action is created from the result of the first one and usually uses another channel, so
+    /// [`queue`](Self::queue) can not wait for the listeners: it completes both actions immediately, and its callbacks
     /// report that they were handed over.
     ///
     /// # Examples
@@ -225,7 +225,7 @@ pub trait SocketAction<T>: Sized {
     ///
     /// The `map` function provides the fallback action to use. Returns a [`SocketAction`] with fallback handling.
     ///
-    /// Like with [`flat_map`](Self::flat_map), [`queue`](Self::queue) completes the actions right away and its
+    /// Like with [`flat_map`](Self::flat_map), [`queue`](Self::queue) completes the actions immediately and its
     /// callbacks report that they were handed over.
     ///
     /// # Examples

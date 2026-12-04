@@ -21,8 +21,8 @@ use std::io;
 /// The future of [`SocketManager::connect`], which a channel completes once it is connected, or once it has failed to.
 ///
 /// The error is kept as it is when the connection fails, as the [`SocketHandler`] that drops it would lose it. If the
-/// channel is dropped before either happened, the future fails with [`ConnectionAborted`], so whoever waits for it is
-/// never left waiting.
+/// channel is dropped before either happened, the future fails with [`ConnectionAborted`], so anyone who waits for it
+/// is never left waiting.
 ///
 /// [`SocketManager::connect`]: crate::SocketManager::connect
 /// [`SocketHandler`]: crate::handle::SocketHandler

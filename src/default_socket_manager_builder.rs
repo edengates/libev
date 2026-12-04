@@ -127,7 +127,7 @@ impl<P: EventManager> DefaultSocketManagerBuilder<P> {
 
     /// Sets the size, in bytes, of the buffer used to read messages.
     ///
-    /// Every read reserves at least this size. With io_uring this is the size of each buffer in the buffer ring.
+    /// Every read uses at least this size. With io_uring this is the size of each buffer in the buffer ring.
     ///
     /// Default: `4096`
     pub fn set_buffer_size(mut self, buffer_size: usize) -> Self {
@@ -135,9 +135,10 @@ impl<P: EventManager> DefaultSocketManagerBuilder<P> {
         self
     }
 
-    /// Sets how long libev stops accepting new connections after an error.
+    /// Sets the amount of time that libev will wait before accepting new connections again after an error.
     ///
-    /// The delay grows with each failed attempt, up to the [`max_reconnect_delay`](Self::set_max_reconnect_delay).
+    /// This will use an incremental delay (timeouts are increased each time an attempt fails), up to the
+    /// [`max_reconnect_delay`](Self::set_max_reconnect_delay).
     ///
     /// Default: `2` seconds
     pub fn set_reconnect_delay(mut self, reconnect_delay: Duration) -> Self {
@@ -145,7 +146,8 @@ impl<P: EventManager> DefaultSocketManagerBuilder<P> {
         self
     }
 
-    /// Sets the upper limit for the [`reconnect_delay`](Self::set_reconnect_delay).
+    /// Sets the maximum amount of time that libev will back off to wait when attempting to accept new connections
+    /// again, see [`reconnect_delay`](Self::set_reconnect_delay).
     ///
     /// Default: `900` seconds
     pub fn set_max_reconnect_delay(mut self, max_reconnect_delay: Duration) -> Self {
@@ -153,10 +155,10 @@ impl<P: EventManager> DefaultSocketManagerBuilder<P> {
         self
     }
 
-    /// Sets the low water mark for the write buffer of each channel.
+    /// Decides the total number of queued bytes at which a channel in slow mode should leave slow mode.
     ///
-    /// Once a channel in slow mode drops below this many queued bytes, it leaves slow mode and a
-    /// [`ChannelUpdateSlowmodeEvent`] is fired again. See [`set_large_threshold`](Self::set_large_threshold).
+    /// Once the write buffer of the channel drops below this threshold, a [`ChannelUpdateSlowmodeEvent`] is fired
+    /// again. See [`set_large_threshold`](Self::set_large_threshold).
     ///
     /// Default: `32768`
     ///
@@ -166,9 +168,9 @@ impl<P: EventManager> DefaultSocketManagerBuilder<P> {
         self
     }
 
-    /// Sets the high water mark for the write buffer of each channel.
+    /// Decides the total number of queued bytes at which a channel should start to use slow mode.
     ///
-    /// Above this many queued bytes the channel goes into slow mode and a [`ChannelUpdateSlowmodeEvent`] is fired.
+    /// Once the write buffer of the channel exceeds this threshold, a [`ChannelUpdateSlowmodeEvent`] is fired.
     ///
     /// Default: `65536`
     ///
@@ -178,8 +180,8 @@ impl<P: EventManager> DefaultSocketManagerBuilder<P> {
         self
     }
 
-    /// Sets how long [`SocketManager::shutdown`] and a closed channel wait for pending messages before the connections
-    /// are closed and the pools are shut down.
+    /// Sets the maximum time that [`SocketManager::shutdown`] and a closed channel wait for pending messages, before
+    /// the connections are closed and the pools are shut down.
     ///
     /// Default: `15` seconds
     pub fn set_shutdown_timeout(mut self, shutdown_timeout: Duration) -> Self {
@@ -218,10 +220,10 @@ impl<P: EventManager> DefaultSocketManagerBuilder<P> {
         self
     }
 
-    /// Sets the value of the `SO_KEEPALIVE` option on each connection.
+    /// Sets whether or not the operating system should check the remote side of an idle connection, the
+    /// `SO_KEEPALIVE` option.
     ///
-    /// If set, the operating system periodically probes the peer of an idle connection and closes the connection when
-    /// the peer does not answer.
+    /// The connection is closed when the remote side does not answer.
     ///
     /// Default: `false`
     pub fn set_keep_alive_enable(mut self, enable: bool) -> Self {
@@ -276,8 +278,8 @@ impl<P: EventManager> DefaultSocketManagerBuilder<P> {
     /// Sets value for the `SO_REUSEPORT` option on the sockets bound by [`SocketManager::bind`].
     ///
     /// This allows multiple threads to bind to the same port. On Windows this uses `SO_REUSEADDR` instead of
-    /// `SO_EXCLUSIVEADDRUSE`. On FreeBSD this uses `SO_REUSEPORT_LB` instead, so incoming connections are load
-    /// balanced.
+    /// `SO_EXCLUSIVEADDRUSE`. On FreeBSD this uses `SO_REUSEPORT_LB` instead, so incoming connections are distributed
+    /// evenly.
     ///
     /// Default: `false`
     pub fn set_address_shared(mut self, is_address_shared: bool) -> Self {
@@ -285,7 +287,7 @@ impl<P: EventManager> DefaultSocketManagerBuilder<P> {
         self
     }
 
-    /// Allows IPv4 connections on the IPv6 sockets bound by [`SocketManager::bind`].
+    /// Whether the IPv6 sockets bound by [`SocketManager::bind`] should also accept IPv4 connections.
     ///
     /// If `true`, `IPV6_V6ONLY` is cleared, so a socket bound to `[::]` can be used with IPv4-mapped addresses.
     ///
@@ -295,8 +297,8 @@ impl<P: EventManager> DefaultSocketManagerBuilder<P> {
         self
     }
 
-    /// Allows the system to suppress the power of the threads of the [`socket_pool`](Self::set_socket_pool) and the
-    /// [`worker_pool`](Self::set_worker_pool) to save energy.
+    /// Whether the system may suppress the power of the threads of the [`socket_pool`](Self::set_socket_pool) and the
+    /// [`worker_pool`](Self::set_worker_pool).
     ///
     /// If `false`, Windows is asked to run these threads at full speed, so they are not moved to the efficiency cores
     /// and slowed down under load. Other platforms ignore this setting.
@@ -307,9 +309,9 @@ impl<P: EventManager> DefaultSocketManagerBuilder<P> {
         self
     }
 
-    /// Sets how long the listeners of a closed channel may still handle the remaining events.
+    /// Sets the maximum time that the listeners of a closed channel may still handle the remaining events.
     ///
-    /// The time starts with the [`ChannelDisconnectEvent`], after it the processing is canceled.
+    /// The time starts with the [`ChannelDisconnectEvent`], after it the processing is cancelled.
     ///
     /// Default: `30` seconds
     ///
@@ -319,7 +321,10 @@ impl<P: EventManager> DefaultSocketManagerBuilder<P> {
         self
     }
 
-    /// Sets the pool used for the channels created by [`SocketManager::connect`] and for the accepted connections.
+    /// Sets the [`ScheduledThreadPoolExecutor`] that should be used for the channels created by
+    /// [`SocketManager::connect`] and for the accepted connections.
+    ///
+    /// Only change this pool if you know what you're doing.
     ///
     /// Default: the [`socket_pool`](Self::set_socket_pool)
     pub fn set_worker_pool(
@@ -330,7 +335,9 @@ impl<P: EventManager> DefaultSocketManagerBuilder<P> {
         self
     }
 
-    /// Sets the pool used for the sockets bound by [`SocketManager::bind`].
+    /// Sets the [`ScheduledThreadPoolExecutor`] that should be used for the sockets bound by [`SocketManager::bind`].
+    ///
+    /// Only change this pool if you know what you're doing.
     ///
     /// Default: Shared [`ScheduledThreadPoolExecutor`] with (`2 *` [`available_parallelism`]) shards.
     ///
@@ -355,7 +362,10 @@ impl<P: EventManager> DefaultSocketManagerBuilder<P> {
         self.add_event_listener_provider::<_, L, O, E>(move || listener.clone())
     }
 
-    /// Like [`add_event_listener`](Self::add_event_listener), but the provider is called once for each new channel.
+    /// Adds the provided listener provider to the list of listener providers that will be used to create listeners.
+    ///
+    /// On channel creation the provider must return a listener, which will be used, along all other listeners, to
+    /// populate the listeners of that channel.
     pub fn add_event_listener_provider<F, L, O, E>(self, provider: F) -> DefaultSocketManagerBuilder<InterfacedEventManager<P, L, O, E>>
     where
         F: Fn() -> L + Send + Sync + 'static,

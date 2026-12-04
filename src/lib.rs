@@ -14,8 +14,9 @@
  * limitations under the License.
  */
 
-//! An asynchronous event-driven network application framework for rapid development of maintainable high performance
-//! protocol servers & clients.
+//! This open source library is intended for implementing sockets in Rust using the native I/O APIs of each operating
+//! system. It provides event based functionality to implement protocols of any kind, allowing for effective and
+//! scalable applications.
 //!
 //! You can use [`DefaultSocketManagerBuilder`] to create a [`SocketManager`] instance.
 //! Each [`SocketManager`] instance manages the sockets and connections to receive [events].
