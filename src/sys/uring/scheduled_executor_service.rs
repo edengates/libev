@@ -207,7 +207,7 @@ impl ScheduledExecutorService {
         Ok(())
     }
 
-    /// Cancels all operations that are in flight on `socket`.
+    /// Cancels all pending operations on `socket`.
     ///
     /// # Errors
     ///

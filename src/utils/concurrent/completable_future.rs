@@ -31,12 +31,11 @@ pub enum Outcome {
     Cancelled,
 }
 
-/// Represents the result of an operation that is not there yet, which any thread can complete once, with a value or with
-/// an error.
+/// Represents an asynchronous task, which any thread can complete once, with a value or with an error.
 ///
-/// A handle is cheap to clone and every clone is the same future. Whoever is interested in how it ended can use
+/// A handle can be cloned and every clone is the same future. Anyone who is interested in how it ended can use
 /// [`when_complete`](Self::when_complete). The value is taken by a callback of [`on_success`](Self::on_success), or by
-/// [`get`](Self::get), or by awaiting the future, so it is taken once, and by whichever gets to it first.
+/// [`get`](Self::get), or by awaiting the future, so it is taken once, by the first one that gets to it.
 ///
 /// # Examples
 ///
@@ -91,7 +90,7 @@ impl<T> Delivery<T> {
 }
 
 impl<T> CompletableFuture<T> {
-    /// Creates a future that is not complete.
+    /// Creates a new [`CompletableFuture`] that is not complete.
     pub fn new() -> Self {
         let state = State {
             slot: Slot::Pending,
@@ -109,14 +108,14 @@ impl<T> CompletableFuture<T> {
         }
     }
 
-    /// Creates a future that is complete with the `value`.
+    /// Creates a new [`CompletableFuture`] that is complete with the `value`.
     pub fn completed_future(value: T) -> Self {
         let future = Self::new();
         future.complete(value);
         future
     }
 
-    /// Creates a future that is complete with the `error`.
+    /// Creates a new [`CompletableFuture`] that is complete with the `error`.
     pub fn failed_future(error: io::Error) -> Self {
         let future = Self::new();
         future.complete_exceptionally(error);
@@ -145,17 +144,17 @@ impl<T> CompletableFuture<T> {
         )
     }
 
-    /// Whether the future is complete, whatever way it ended.
+    /// Whether this task has completed, no matter how it ended.
     pub fn is_done(&self) -> bool {
         self.lock().outcome.is_some()
     }
 
-    /// Whether the future was cancelled.
+    /// Whether this task was cancelled.
     pub fn is_cancelled(&self) -> bool {
         self.lock().outcome == Some(Outcome::Cancelled)
     }
 
-    /// Whether the future has an error, which a cancellation is as well.
+    /// Whether this task has an error, which a cancellation is as well.
     pub fn is_completed_exceptionally(&self) -> bool {
         matches!(
             self.lock().outcome,
@@ -168,8 +167,10 @@ impl<T> CompletableFuture<T> {
         self.lock().outcome
     }
 
-    /// Calls the `callback` once the future is complete, on the thread that completes it, or on this one if it is
-    /// complete already. It is told how the future ended, and it does not take the value.
+    /// Provide a callback for completion handling.
+    ///
+    /// This is an asynchronous operation. The callback is called on the thread that completes the future, or on this
+    /// one if it is complete already. It is told how the future ended, and it does not take the value.
     ///
     /// Any number of callbacks are called, in the order they were added in.
     pub fn when_complete(&self, callback: impl FnOnce(Outcome) + Send + 'static) -> &Self {
@@ -184,7 +185,9 @@ impl<T> CompletableFuture<T> {
         self
     }
 
-    /// Gives the value to the `callback` if the future is completed with one, on the thread that completes it, or on this
+    /// Provide a callback for success handling.
+    ///
+    /// This is an asynchronous operation. The callback is called on the thread that completes the future, or on this
     /// one if it is complete already. The callback takes the value, so there is none left for [`get`](Self::get).
     ///
     /// There is one callback, a later one replaces it. It is not called if the future ends with an error.
@@ -204,9 +207,11 @@ impl<T> CompletableFuture<T> {
         self
     }
 
-    /// Gives the error to the `callback` if the future is completed with one, or cancelled, on the thread that
-    /// completes it, or on this one if it is complete already. The callback takes the error, so there is none left for
-    /// [`get`](Self::get).
+    /// Provide a callback for exception handling.
+    ///
+    /// This is an asynchronous operation. The callback is called on the thread that completes the future, or on this
+    /// one if it is complete already, also when the future is cancelled. The callback takes the error, so there is
+    /// none left for [`get`](Self::get).
     ///
     /// There is one callback, a later one replaces it. It is not called if the future ends with a value.
     pub fn on_error(&self, callback: impl FnOnce(io::Error) + Send + 'static) -> &Self {
@@ -225,7 +230,7 @@ impl<T> CompletableFuture<T> {
         self
     }
 
-    /// Blocks the thread until the future is complete, and takes its result.
+    /// Blocks the current thread until the result is ready, and takes it.
     ///
     /// # Errors
     ///

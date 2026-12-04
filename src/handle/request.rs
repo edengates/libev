@@ -24,6 +24,6 @@ pub trait Request: Any {
     #[cfg(windows)]
     fn overlapped(&mut self) -> *mut OVERLAPPED;
 
-    /// Converts this request into [`Any`], so that the handler that submitted it can downcast it again.
+    /// Converts this request into [`Any`], so that the handler that submitted it can cast it again.
     fn into_any(self: Box<Self>) -> Box<dyn Any>;
 }

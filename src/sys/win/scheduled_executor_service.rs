@@ -225,9 +225,9 @@ impl ScheduledExecutorService {
         self.handle_event(entry.lpCompletionKey, |handle, manager| handle.handle(manager, completion).unwrap_or(false));
     }
 
-    /// Closes all handlers and waits for the operations that are still in flight.
+    /// Closes all handlers and waits for the operations that are still pending.
     ///
-    /// If the port fails here, the packets still in flight are leaked.
+    /// If the port fails here, the packets that are still pending are lost.
     pub fn close(&mut self) {
         let mut entries = mem::take(&mut self.array.entries);
         self.close_sockets();

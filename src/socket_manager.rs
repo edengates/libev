@@ -31,8 +31,8 @@ use std::sync::mpsc::Receiver;
 use std::time::Duration;
 use typedmap::TypedDashMap;
 
-/// The core of libev. Acts as a manager for all channels. It binds sockets with [`bind`](Self::bind) and connects to
-/// peers with [`connect`](Self::connect).
+/// The core of libev. Acts as a manager for all channels. All parts of the API can be accessed starting from this
+/// struct.
 ///
 /// To create new instances use the [`DefaultSocketManagerBuilder`](crate::DefaultSocketManagerBuilder).
 #[derive(Clone)]
@@ -65,67 +65,74 @@ impl SocketManager {
         }
     }
 
-    /// The pool used for the channels created by [`connect`](Self::connect) and for the accepted connections.
+    /// [`ScheduledThreadPoolExecutor`] used for the channels created by [`connect`](Self::connect) and for the accepted
+    /// connections.
     pub fn worker_pool(&self) -> &ScheduledThreadPoolExecutor {
         self.inner.threading_config.worker_pool()
     }
 
-    /// The pool used for the sockets bound by [`bind`](Self::bind).
+    /// [`ScheduledThreadPoolExecutor`] used for the sockets bound by [`bind`](Self::bind).
     pub fn socket_pool(&self) -> &ScheduledThreadPoolExecutor {
         self.inner.threading_config.socket_pool()
     }
 
-    /// The `listen(2)` backlog of the sockets bound by [`bind`](Self::bind).
+    /// This value is the backlog passed to `listen(2)` for the sockets bound by [`bind`](Self::bind).
     pub fn backlog(&self) -> i32 {
         self.inner.threading_config.backlog()
     }
 
-    /// The maximum number of connections to accept per read loop.
+    /// This value is the maximum number of connections to accept per read loop.
     pub fn concurrency(&self) -> usize {
         self.inner.threading_config.concurrency()
     }
 
-    /// The read buffer size in bytes.
+    /// This value is the size, in bytes, of the buffer used to read messages.
     pub fn buffer_size(&self) -> usize {
         self.inner.threading_config.buffer_size()
     }
 
-    /// How long libev stops accepting after the first error.
+    /// This value is the amount of time that libev will wait before accepting new connections again after the first
+    /// error.
     pub fn reconnect_delay(&self) -> Duration {
         self.inner.threading_config.reconnect_delay()
     }
 
-    /// The upper limit of the [`reconnect_delay`](Self::reconnect_delay).
+    /// This value is the maximum amount of time that libev will wait between attempts to accept new connections.
+    ///
+    /// Can be set using [`DefaultSocketManagerBuilder::set_max_reconnect_delay`].
+    ///
+    /// [`DefaultSocketManagerBuilder::set_max_reconnect_delay`]: crate::DefaultSocketManagerBuilder::set_max_reconnect_delay
     pub fn max_reconnect_delay(&self) -> Duration {
         self.inner.threading_config.max_reconnect_delay()
     }
 
-    /// The low water mark of the write buffer, where slow mode ends.
+    /// This value is the total number of queued bytes at which a channel in slow mode leaves slow mode.
     pub fn threshold(&self) -> usize {
         self.inner.threading_config.threshold()
     }
 
-    /// The high water mark of the write buffer, where slow mode starts.
+    /// This value is the total number of queued bytes at which a channel starts to use slow mode.
     pub fn large_threshold(&self) -> usize {
         self.inner.threading_config.large_threshold()
     }
 
-    /// How long [`shutdown`](Self::shutdown) and a closed channel wait for pending messages.
+    /// This value is the maximum time that [`shutdown`](Self::shutdown) and a closed channel wait for pending
+    /// messages.
     pub fn shutdown_timeout(&self) -> Duration {
         self.inner.threading_config.shutdown_timeout()
     }
 
-    /// The maximum number of chunks to read per read loop.
+    /// This value is the maximum number of chunks to read per read loop.
     pub fn chunk_limit(&self) -> usize {
         self.inner.threading_config.chunk_limit()
     }
 
-    /// The maximum number of messages per gathering write.
+    /// This value is the maximum number of messages written with one gathering write.
     pub fn packet_limit(&self) -> usize {
         self.inner.threading_config.packet_limit()
     }
 
-    /// Whether the system may suppress the power of the pool threads to save energy.
+    /// Used to determine whether or not the system may suppress the power of the pool threads.
     pub fn is_power_suppressed_enabled(&self) -> bool {
         self.inner.threading_config.is_power_suppressed_enabled()
     }
@@ -135,42 +142,42 @@ impl SocketManager {
         self.inner.socket_config.tcp_no_delay()
     }
 
-    /// Whether the `SO_KEEPALIVE` option is set on each connection.
+    /// Used to determine whether or not the `SO_KEEPALIVE` option is set on each connection.
     pub fn is_keep_alive_enabled(&self) -> bool {
         self.inner.socket_config.is_keep_alive_enabled()
     }
 
-    /// The idle time before the first keepalive probe, or `None` for the value of the operating system.
+    /// This value is the idle time before the first keepalive probe, or `None` for the value of the operating system.
     pub fn keep_alive(&self) -> Option<Duration> {
         self.inner.socket_config.keep_alive()
     }
 
-    /// The `SO_LINGER` time, or `None` if disabled.
+    /// Gets the value of the `SO_LINGER` option used for each connection, or `None` if disabled.
     pub fn close_timeout(&self) -> Option<Duration> {
         self.inner.socket_config.close_timeout()
     }
 
-    /// The connect timeout of [`connect`](Self::connect).
+    /// This value is the connect timeout of [`connect`](Self::connect).
     pub fn connect_timeout(&self) -> Duration {
         self.inner.socket_config.connect_timeout()
     }
 
-    /// The AFK timeout of each channel, or `None` if disabled.
+    /// This value is the AFK timeout of each channel, or `None` if disabled.
     pub fn afk_timeout(&self) -> Option<Duration> {
         self.inner.socket_config.afk_timeout()
     }
 
-    /// Whether `SO_REUSEPORT` is set on the sockets bound by [`bind`](Self::bind).
+    /// Used to determine whether or not `SO_REUSEPORT` is set on the sockets bound by [`bind`](Self::bind).
     pub fn is_address_shared(&self) -> bool {
         self.inner.socket_config.is_address_shared()
     }
 
-    /// Whether the IPv6 sockets bound by [`bind`](Self::bind) also accept IPv4.
+    /// Used to determine whether or not the IPv6 sockets bound by [`bind`](Self::bind) also accept IPv4 connections.
     pub fn is_fallback_enabled(&self) -> bool {
         self.inner.socket_config.is_fallback_enabled()
     }
 
-    /// How long the listeners of a closed channel may still run.
+    /// This value is the maximum time that the listeners of a closed channel may still handle the remaining events.
     pub fn timeout(&self) -> Duration {
         self.inner.socket_config.timeout()
     }
@@ -213,7 +220,7 @@ impl SocketManager {
     /// Creates a new socket, which will be bound to the specified address, and returns its local address.
     ///
     /// Binding with a port number of 0 will request that the OS assigns a port to this socket, the returned address
-    /// has it. Only the first address yielded by `address` is used. The socket is handled by the
+    /// has it. Only the first address returned by `address` is used. The socket is handled by the
     /// [`socket_pool`](Self::socket_pool), the accepted connections by the [`worker_pool`](Self::worker_pool).
     ///
     /// # Errors
@@ -237,12 +244,12 @@ impl SocketManager {
         Ok(address)
     }
 
-    /// Connects a new channel to the peer.
+    /// Opens a TCP connection to a remote host, with a new channel.
     ///
     /// Returns once the connection process has started, with a [`CompletableFuture`] that tells how it ends:
     ///
     /// - When the connection is established, the future completes with `Ok(())` and a [`ChannelReadyEvent`] is fired.
-    /// - If the peer refuses the connection, is not reachable, or does not answer within the
+    /// - If the remote side refuses the connection, is not reachable, or does not answer within the
     ///   [`connect_timeout`](Self::connect_timeout), the future fails with the error, for example
     ///   [`ConnectionRefused`] or [`TimedOut`], and the channel is closed. No event is fired, as the channel never
     ///   became ready.
@@ -284,7 +291,7 @@ impl SocketManager {
 
     /// Shuts down this [`SocketManager`] instantly, closing all its connections.
     ///
-    /// This will also cancel all queued messages. If you want this instance to shut down without canceling enqueued
+    /// This will also cancel all queued messages. If you want this instance to shut down without cancelling enqueued
     /// messages, use [`shutdown`](Self::shutdown).
     ///
     /// # Errors

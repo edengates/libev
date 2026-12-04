@@ -37,29 +37,41 @@ use std::io;
 /// [`write`]: Self::write
 #[allow(async_fn_in_trait)]
 pub trait ListenerAdapter<I: Any + Send, O: Any + Send, E: ?Sized + Sealed = dyn GenericEvent>: EventListener<I, O, E> + Send {
-    /// The channel is connected now.
+    /// Handles the [`ChannelReadyEvent`], which indicates that the channel is ready to be used.
+    ///
+    /// [`ChannelReadyEvent`]: crate::events::channel::ChannelReadyEvent
     async fn on_ready(&mut self, channel: &mut BufferedChannel<O, I>) -> io::Result<()> {
         channel.on_ready();
         Ok(())
     }
 
-    /// Gets called once the channel received a message.
+    /// Handles the [`MessageReceivedEvent`], which indicates that a message was received in the channel.
+    ///
+    /// [`MessageReceivedEvent`]: crate::events::message::MessageReceivedEvent
     async fn on_message_received(&mut self, channel: &mut BufferedChannel<O, I>, message: I) -> io::Result<()>;
 
-    /// The channel is closed now.
+    /// Handles the [`ChannelDisconnectEvent`], which indicates that the channel has been disconnected from the remote
+    /// side.
+    ///
+    /// [`ChannelDisconnectEvent`]: crate::events::channel::ChannelDisconnectEvent
     async fn on_channel_disconnect(&mut self, channel: &mut BufferedChannel<O, I>) -> io::Result<()> {
         channel.on_channel_disconnect();
         Ok(())
     }
 
-    /// Gets called once the slow mode of the channel changed. You can check it with [`BufferedChannel::is_locked`].
+    /// Handles the [`ChannelUpdateSlowmodeEvent`], which indicates that the slow mode of the channel has been updated.
+    ///
+    /// The new slow mode is returned by [`BufferedChannel::is_locked`].
+    ///
+    /// [`ChannelUpdateSlowmodeEvent`]: crate::events::channel::update::ChannelUpdateSlowmodeEvent
     async fn on_channel_update_slowmode(&mut self, channel: &mut BufferedChannel<O, I>) -> io::Result<()> {
         channel.on_channel_update_slowmode();
         Ok(())
     }
 
-    /// Nothing was read or written for the [AFK timeout].
+    /// Handles the [`ChannelTimeoutEvent`], which indicates that the [AFK timeout] of the channel has been reached.
     ///
+    /// [`ChannelTimeoutEvent`]: crate::events::channel::ChannelTimeoutEvent
     /// [AFK timeout]: crate::DefaultSocketManagerBuilder::set_afk_timeout
     async fn on_channel_timeout(&mut self, channel: &mut BufferedChannel<O, I>) -> io::Result<()> {
         channel.on_channel_timeout();

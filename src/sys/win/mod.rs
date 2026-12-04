@@ -27,7 +27,7 @@ use windows_sys::Win32::System::Threading::{
 };
 
 /// Asks Windows to run the current thread at full speed, unless `is_power_suppressed_enabled` allows to suppress the
-/// power of the thread to save energy.
+/// power of the thread.
 pub fn set_power_suppressed(is_power_suppressed_enabled: bool) {
     let state = THREAD_POWER_THROTTLING_STATE {
         Version: THREAD_POWER_THROTTLING_CURRENT_VERSION,

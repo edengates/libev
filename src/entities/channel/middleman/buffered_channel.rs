@@ -96,10 +96,10 @@ impl<N, P> BufferedChannel<N, P> {
         &self.thread_channel
     }
 
-    /// The address of the peer of this channel.
+    /// The address of the remote side of this channel.
     ///
     /// It is the address that the channel was asked to connect to by [`SocketManager::connect`], or the address that
-    /// its connection was accepted from. It is `None` if the socket has no peer.
+    /// its connection was accepted from. It is `None` if the socket is not connected.
     pub fn remote_address(&self) -> Option<SocketAddr> {
         self.thread_channel.remote_address()
     }
@@ -109,12 +109,12 @@ impl<N, P> BufferedChannel<N, P> {
         self.socket_manager.context_map()
     }
 
-    /// Fires a [`ChannelReadyEvent`].
+    /// Handles a new [`ChannelReadyEvent`] with the next listener.
     pub fn on_ready(&mut self) {
         self.handle(ChannelReadyEvent);
     }
 
-    /// Passes a received message on as a [`MessageReceivedEvent`].
+    /// Handles a new [`MessageReceivedEvent`] of the received message with the next listener.
     pub fn on_message_received(&mut self, message: N)
     where
         N: Any + Send,
@@ -122,24 +122,25 @@ impl<N, P> BufferedChannel<N, P> {
         self.handle(MessageReceivedEvent::new(message));
     }
 
-    /// Tells the next listener that the peer has gone, with a [`ChannelDisconnectEvent`].
+    /// Handles a new [`ChannelDisconnectEvent`] with the next listener.
     pub fn on_channel_disconnect(&mut self) {
         self.handle(ChannelDisconnectEvent);
     }
 
-    /// Fires a [`ChannelUpdateSlowmodeEvent`] when [`is_locked`](Self::is_locked) has changed.
+    /// Handles a new [`ChannelUpdateSlowmodeEvent`] with the next listener, once [`is_locked`](Self::is_locked) has
+    /// changed.
     pub fn on_channel_update_slowmode(&mut self) {
         self.handle(ChannelUpdateSlowmodeEvent);
     }
 
-    /// Fires a [`ChannelTimeoutEvent`] once the [AFK timeout] is reached.
+    /// Handles a new [`ChannelTimeoutEvent`] with the next listener, once the [AFK timeout] is reached.
     ///
     /// [AFK timeout]: crate::DefaultSocketManagerBuilder::set_afk_timeout
     pub fn on_channel_timeout(&mut self) {
         self.handle(ChannelTimeoutEvent);
     }
 
-    /// Fires a user defined event.
+    /// Handles the provided user defined [`GenericEvent`] with the next listener.
     pub fn on_generic_event(&mut self, event: Box<dyn GenericEvent>) {
         self.next.borrow_mut().push_back((0, event));
     }
@@ -165,8 +166,10 @@ impl<N, P> BufferedChannel<N, P> {
         self.send(Command::Write(message, None))
     }
 
-    /// Like [`write`](Self::write), but the result is reported to the `completion` instead of closing the channel when
-    /// the listener below fails to handle the message. See [`WriteCompletion`].
+    /// Request to write a message via this channel, with a [`WriteCompletion`].
+    ///
+    /// The result is reported to the `completion` instead of closing the channel when the listener below fails to
+    /// handle the message.
     pub(crate) fn write_notify(&mut self, message: P, completion: WriteCompletion) {
         if !self.buffer.borrow().is_open() {
             completion.complete(Err(io::ErrorKind::NotConnected.into()));
@@ -285,7 +288,7 @@ impl<N, P> Sink<P> for BufferedChannel<N, P> {
 
     /// Request to close this channel once all pending messages have been sent, like [`close`](BufferedChannel::close).
     ///
-    /// This is ready right away and does not wait until the channel is closed.
+    /// This is ready immediately and does not wait until the channel is closed.
     fn poll_close(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         self.get_mut().close();
         Poll::Ready(Ok(()))

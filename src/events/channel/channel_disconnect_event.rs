@@ -16,7 +16,7 @@
 
 use crate::events::{Event, GenericEvent};
 
-/// Indicates that a `Channel` has been disconnected from the peer.
+/// Indicates that a `Channel` has been disconnected from the remote side.
 pub struct ChannelDisconnectEvent;
 
 impl ChannelDisconnectEvent {

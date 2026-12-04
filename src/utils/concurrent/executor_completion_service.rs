@@ -140,13 +140,17 @@ impl ExecutorCompletionService {
         self.dispatcher.dispatch(task)
     }
 
-    /// Shuts down this [`ExecutorCompletionService`], waiting for at most `timeout` for its connections to close.
+    /// Shuts down this [`ExecutorCompletionService`], closing all its connections.
+    ///
+    /// Already enqueued messages are still going to be sent, for at most the `timeout`.
     pub fn shutdown(&self, timeout: Duration) {
         self.submit(Box::new(move |manager: &mut ScheduledExecutorService| manager.shutdown(timeout)))
             .ok();
     }
 
-    /// Like [`shutdown`](Self::shutdown), but without waiting. Pending tasks are not processed anymore.
+    /// Shuts down this [`ExecutorCompletionService`] instantly, closing all its connections.
+    ///
+    /// Pending tasks are not processed anymore.
     pub fn shutdown_now(&self) -> io::Result<()> {
         self.port().wakeup(SHUTDOWN)
     }

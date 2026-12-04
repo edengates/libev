@@ -74,15 +74,15 @@ impl<N, P> ThreadChannel<N, P> {
         &self.dispatcher
     }
 
-    /// The address of the peer of this channel, from any thread.
+    /// The address of the remote side of this channel, from any thread.
     ///
     /// It is the address that the channel was asked to connect to, or the address that its connection was accepted
-    /// from. It is `None` if the socket has no peer.
+    /// from. It is `None` if the socket is not connected.
     pub fn remote_address(&self) -> Option<SocketAddr> {
         self.remote_address.get().copied()
     }
 
-    /// Sets the address of the peer, which only the first call can do.
+    /// Sets the address of the remote side, which only the first call can do.
     pub(crate) fn set_remote_address(&self, address: SocketAddr) {
         self.remote_address.set(address).ok();
     }

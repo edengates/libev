@@ -25,7 +25,7 @@ impl Event {
         Self { flags }
     }
 
-    /// Whether the socket is ready to be read, or has failed or hung up.
+    /// Whether the socket is ready to be read, or has failed or been disconnected.
     pub fn is_readable(&self) -> bool {
         self.flags.intersects(EventFlags::ERR | EventFlags::IN | EventFlags::HUP)
     }
