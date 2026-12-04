@@ -22,7 +22,7 @@ use crate::events::channel::update::ChannelUpdateSlowmodeEvent;
 use crate::events::channel::{ChannelDisconnectEvent, ChannelReadyEvent, ChannelTimeoutEvent};
 use crate::events::{GenericEvent, Sealed};
 use crate::hooks::ListenerAdapter;
-use crate::requests::{Sink, WriteCompletion};
+use crate::requests::{Command, CommandQueue, Parent};
 use crate::utils::Buffer;
 use crate::utils::{EventManager, EventQueue};
 use bytes::BytesMut;
@@ -38,7 +38,7 @@ pub struct InterfacedEventManager<P: EventManager, L, O, E: ?Sized> {
     listener: L,
     channel: BufferedChannel<O, P::Output>,
     events: EventQueue,
-    outbound: Rc<RefCell<VecDeque<Command<O>>>>,
+    outbound: Rc<RefCell<CommandQueue<O>>>,
     marker: PhantomData<fn(Box<E>)>,
 }
 
@@ -132,8 +132,8 @@ where
         &self.events
     }
 
-    fn channel(&self) -> Rc<dyn Sink<O>> {
-        Rc::clone(&self.outbound) as Rc<dyn Sink<O>>
+    fn channel(&self) -> Parent<O> {
+        Rc::clone(&self.outbound) as Parent<O>
     }
 
     fn position(&self) -> usize {
@@ -155,7 +155,11 @@ where
             data = true;
             self.handle_event(event).await?;
         }
-        while let Some(command) = pop_front(&self.outbound) {
+        loop {
+            let command = self.outbound.borrow_mut().pop_front();
+            let Some(command) = command else {
+                break;
+            };
             data = true;
             self.handle_command(command).await?;
         }
@@ -171,35 +175,4 @@ where
 
 fn pop_front<T>(queue: &RefCell<VecDeque<T>>) -> Option<T> {
     queue.borrow_mut().pop_front()
-}
-
-enum Command<T> {
-    Write(T, Option<WriteCompletion>),
-    Flush,
-    Close,
-    Event(Box<dyn GenericEvent>),
-}
-
-impl<T> Sink<T> for RefCell<VecDeque<Command<T>>> {
-    fn write(&self, message: T) -> io::Result<()> {
-        self.borrow_mut().push_back(Command::Write(message, None));
-        Ok(())
-    }
-
-    fn write_notify(&self, message: T, completion: WriteCompletion) {
-        self.borrow_mut().push_back(Command::Write(message, Some(completion)));
-    }
-
-    fn flush(&self) {
-        self.borrow_mut().push_back(Command::Flush);
-    }
-
-    fn close(&self) {
-        self.borrow_mut().push_back(Command::Close);
-    }
-
-    fn send_event(&self, event: Box<dyn GenericEvent>) -> io::Result<()> {
-        self.borrow_mut().push_back(Command::Event(event));
-        Ok(())
-    }
 }

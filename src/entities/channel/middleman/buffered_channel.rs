@@ -22,15 +22,18 @@ use crate::events::channel::{ChannelDisconnectEvent, ChannelReadyEvent, ChannelT
 use crate::events::message::MessageReceivedEvent;
 use crate::events::{Event, GenericEvent};
 use crate::requests::sockactions::MessageCreateAction;
-use crate::requests::{Sink, WriteCompletion};
+use crate::requests::{Command, Parent, WriteCompletion, send};
 use crate::utils::Buffer;
 use crate::utils::EventQueue;
+use futures_sink::Sink;
 use std::any::Any;
 use std::cell::RefCell;
 use std::io;
 use std::marker::PhantomData;
 use std::net::SocketAddr;
+use std::pin::Pin;
 use std::rc::Rc;
+use std::task::{Context, Poll};
 use typedmap::TypedDashMap;
 
 /// Represents a channel that can have messages sent to it.
@@ -46,7 +49,7 @@ pub struct BufferedChannel<N, P> {
     buffer: Rc<RefCell<Buffer>>,
     thread_channel: ThreadChannel<N, P>,
     next: EventQueue,
-    parent: Rc<dyn Sink<P>>,
+    parent: Parent<P>,
     marker: PhantomData<N>,
 }
 
@@ -69,7 +72,7 @@ impl<N, P> BufferedChannel<N, P> {
         buffer: Rc<RefCell<Buffer>>,
         thread_channel: ThreadChannel<N, P>,
         next: EventQueue,
-        parent: Rc<dyn Sink<P>>,
+        parent: Parent<P>,
     ) -> Self {
         Self {
             socket_manager,
@@ -159,13 +162,18 @@ impl<N, P> BufferedChannel<N, P> {
     /// [`flush`]: Self::flush
     /// [`NotConnected`]: io::ErrorKind::NotConnected
     pub fn write(&mut self, message: P) -> io::Result<()> {
-        Sink::write(self, message)
+        self.send(Command::Write(message, None))
     }
 
     /// Like [`write`](Self::write), but the result is reported to the `completion` instead of closing the channel when
     /// the listener below fails to handle the message. See [`WriteCompletion`].
     pub(crate) fn write_notify(&mut self, message: P, completion: WriteCompletion) {
-        Sink::write_notify(self, message, completion);
+        if !self.buffer.borrow().is_open() {
+            completion.complete(Err(io::ErrorKind::NotConnected.into()));
+        } else {
+            // The listener below reports the result to the completion, so there is no error to return here
+            send(&self.parent, Command::Write(message, Some(completion))).ok();
+        }
     }
 
     /// Request to pass a user defined event towards the socket, in the same order as the messages written.
@@ -180,7 +188,7 @@ impl<N, P> BufferedChannel<N, P> {
     /// [`EventListener::handle_event`]: crate::hooks::EventListener::handle_event
     /// [`NotConnected`]: io::ErrorKind::NotConnected
     pub fn send_event(&mut self, event: Box<dyn GenericEvent>) -> io::Result<()> {
-        Sink::send_event(self, event)
+        self.send(Command::Event(event))
     }
 
     /// Whether this channel is in slow mode.
@@ -200,7 +208,7 @@ impl<N, P> BufferedChannel<N, P> {
     ///
     /// [`MessageCreateAction::queue`]: crate::requests::sockactions::SocketAction::queue
     pub fn flush(&mut self) {
-        Sink::flush(self);
+        send(&self.parent, Command::Flush).ok();
     }
 
     /// Send a message to this channel.
@@ -218,7 +226,7 @@ impl<N, P> BufferedChannel<N, P> {
     /// The connection is closed after all pending messages have been sent. After it is closed the channel can not be
     /// used anymore.
     pub fn close(&mut self) {
-        Sink::close(self);
+        send(&self.parent, Command::Close).ok();
     }
 
     /// Sets whether connections from this channel should be deafened.
@@ -240,40 +248,47 @@ impl<N, P> ISnowflake for BufferedChannel<N, P> {
     }
 }
 
-impl<N, P> Sink<P> for BufferedChannel<N, P> {
-    fn write(&self, message: P) -> io::Result<()> {
+impl<N, P> BufferedChannel<N, P> {
+    fn send(&self, command: Command<P>) -> io::Result<()> {
         // If the buffer is shutdown we know the channel was closed and so
         // need to fail the result right away. If it is not shutdown the handling of the rest
         // will be done in execute()
         if !self.buffer.borrow().is_open() {
             Err(io::ErrorKind::NotConnected.into())
         } else {
-            self.parent.write(message)
+            send(&self.parent, command)
         }
     }
+}
 
-    fn write_notify(&self, message: P, completion: WriteCompletion) {
+impl<N, P> Unpin for BufferedChannel<N, P> {}
+
+impl<N, P> Sink<P> for BufferedChannel<N, P> {
+    type Error = io::Error;
+
+    fn poll_ready(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         if !self.buffer.borrow().is_open() {
-            completion.complete(Err(io::ErrorKind::NotConnected.into()));
+            Poll::Ready(Err(io::ErrorKind::NotConnected.into()))
         } else {
-            self.parent.write_notify(message, completion);
+            Poll::Ready(Ok(()))
         }
     }
 
-    fn flush(&self) {
-        self.parent.flush();
+    fn start_send(self: Pin<&mut Self>, message: P) -> io::Result<()> {
+        self.get_mut().write(message)
     }
 
-    fn close(&self) {
-        self.parent.close();
+    fn poll_flush(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        self.get_mut().flush();
+        Poll::Ready(Ok(()))
     }
 
-    fn send_event(&self, event: Box<dyn GenericEvent>) -> io::Result<()> {
-        if !self.buffer.borrow().is_open() {
-            Err(io::ErrorKind::NotConnected.into())
-        } else {
-            self.parent.send_event(event)
-        }
+    /// Request to close this channel once all pending messages have been sent, like [`close`](BufferedChannel::close).
+    ///
+    /// This is ready right away and does not wait until the channel is closed.
+    fn poll_close(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        self.get_mut().close();
+        Poll::Ready(Ok(()))
     }
 }
 

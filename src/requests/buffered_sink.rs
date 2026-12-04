@@ -17,71 +17,24 @@
 use crate::SocketManager;
 use crate::entities::channel::concrete::ThreadChannel;
 use crate::entities::channel::middleman::BufferedChannel;
-use crate::events::GenericEvent;
-use crate::requests::WriteCompletion;
+use crate::requests::{Command, Parent};
 use crate::utils::Buffer;
 use crate::utils::{EventManager, EventQueue};
 use bytes::BytesMut;
+use futures_sink::Sink;
 use std::any::Any;
 use std::cell::RefCell;
 use std::io;
+use std::pin::Pin;
 use std::rc::Rc;
-
-/// Abstract channel interface for all channels, to which messages can be sent.
-///
-/// All operations are asynchronous and return immediately, with no guarantee that the request has been completed at
-/// the end of the call.
-///
-/// [`BufferedChannel`]: crate::entities::channel::middleman::BufferedChannel
-pub trait Sink<T> {
-    /// Request to write a message via this channel. This does not request a flush, call
-    /// [`flush`](Self::flush) for that.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`NotConnected`] if the channel has been closed.
-    ///
-    /// [`NotConnected`]: io::ErrorKind::NotConnected
-    fn write(&self, message: T) -> io::Result<()>;
-
-    /// Like [`write`](Self::write), but the result is reported to the `completion` once the listener below has
-    /// handled the message, instead of closing the channel when it failed.
-    ///
-    /// The `completion` is always completed exactly once, with [`NotConnected`] if the channel has been closed. By
-    /// default the message is written right away and the completion gets the result of [`write`](Self::write).
-    ///
-    /// [`NotConnected`]: io::ErrorKind::NotConnected
-    fn write_notify(&self, message: T, completion: WriteCompletion) {
-        completion.complete(self.write(message));
-    }
-
-    /// Request to flush all pending messages via this channel.
-    fn flush(&self);
-
-    /// Request to close this channel once all pending messages have been sent.
-    fn close(&self);
-
-    /// Request to pass a user defined event towards the socket, in the same order as the messages.
-    ///
-    /// The previous listener gets it in [`EventListener::handle_event`]. The socket itself ignores it, which is also
-    /// what this method does by default.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`NotConnected`] if the channel has been closed.
-    ///
-    /// [`EventListener::handle_event`]: crate::hooks::EventListener::handle_event
-    /// [`NotConnected`]: io::ErrorKind::NotConnected
-    fn send_event(&self, _event: Box<dyn GenericEvent>) -> io::Result<()> {
-        Ok(())
-    }
-}
+use std::task::{Context, Poll};
 
 pub struct BufferedSink {
     socket_manager: SocketManager,
     buffer: Rc<RefCell<Buffer>>,
     thread_channel: ThreadChannel<BytesMut, BytesMut>,
     events: EventQueue,
+    parent: Parent<BytesMut>,
 }
 
 impl BufferedSink {
@@ -91,28 +44,66 @@ impl BufferedSink {
         thread_channel: &ThreadChannel<BytesMut, BytesMut>,
         events: &EventQueue,
     ) -> Rc<Self> {
+        let socket = SocketSink {
+            socket_manager: socket_manager.clone(),
+            buffer: Rc::clone(buffer),
+        };
         Rc::new(Self {
             socket_manager: socket_manager.clone(),
             buffer: Rc::clone(buffer),
             thread_channel: thread_channel.at_position(0),
             events: Rc::clone(events),
+            parent: Rc::new(RefCell::new(socket)),
         })
     }
 }
 
-impl Sink<BytesMut> for BufferedSink {
+/// Writes the messages of the first listener to the socket. The socket ignores the events.
+struct SocketSink {
+    socket_manager: SocketManager,
+    buffer: Rc<RefCell<Buffer>>,
+}
+
+impl SocketSink {
     fn write(&self, message: BytesMut) -> io::Result<()> {
         self.buffer
             .borrow_mut()
             .write(message, self.socket_manager.threshold(), self.socket_manager.large_threshold())
     }
+}
 
-    fn flush(&self) {
-        self.buffer.borrow_mut().emit();
+impl Sink<Command<BytesMut>> for SocketSink {
+    type Error = io::Error;
+
+    fn poll_ready(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Poll::Ready(Ok(()))
     }
 
-    fn close(&self) {
-        self.buffer.borrow_mut().close();
+    fn start_send(self: Pin<&mut Self>, command: Command<BytesMut>) -> io::Result<()> {
+        match command {
+            Command::Write(message, None) => self.write(message),
+            Command::Write(message, Some(completion)) => {
+                completion.complete(self.write(message));
+                Ok(())
+            }
+            Command::Flush => {
+                self.buffer.borrow_mut().emit();
+                Ok(())
+            }
+            Command::Close => {
+                self.buffer.borrow_mut().close();
+                Ok(())
+            }
+            Command::Event(_) => Ok(()),
+        }
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn poll_close(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Poll::Ready(Ok(()))
     }
 }
 
@@ -123,8 +114,8 @@ impl EventManager for Rc<BufferedSink> {
         &self.events
     }
 
-    fn channel(&self) -> Rc<dyn Sink<BytesMut>> {
-        Rc::clone(self) as Rc<dyn Sink<BytesMut>>
+    fn channel(&self) -> Parent<BytesMut> {
+        Rc::clone(&self.parent)
     }
 
     fn position(&self) -> usize {

@@ -18,7 +18,7 @@ use crate::SocketManager;
 use crate::entities::channel::concrete::ThreadChannel;
 use crate::entities::channel::mixin::middleman::BufferedChannelMixin;
 use crate::events::GenericEvent;
-use crate::requests::Sink;
+use crate::requests::Parent;
 use crate::utils::Buffer;
 use bytes::BytesMut;
 use futures_core::future::LocalBoxFuture;
@@ -44,7 +44,7 @@ pub trait EventManager: 'static {
 
     fn events(&self) -> &EventQueue;
 
-    fn channel(&self) -> Rc<dyn Sink<Self::Output>>;
+    fn channel(&self) -> Parent<Self::Output>;
 
     fn position(&self) -> usize;
 
