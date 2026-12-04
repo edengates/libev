@@ -18,13 +18,13 @@ use crate::SocketManager;
 use crate::entities::ISnowflake;
 use crate::entities::channel::concrete::ThreadChannel;
 use crate::entities::channel::mixin::ChannelMixin;
+use crate::events::Event;
 use crate::events::channel::update::ChannelUpdateSlowmodeEvent;
 use crate::events::channel::{ChannelDisconnectEvent, ChannelReadyEvent, ChannelTimeoutEvent};
-use crate::events::buffer::BufferReceivedEvent;
-use crate::events::Event;
-use crate::utils::{EventQueue, EventManagerProxy};
-use crate::utils::concurrent::ScheduledExecutorService;
+use crate::events::message::MessageReceivedEvent;
 use crate::utils::Buffer;
+use crate::utils::concurrent::ScheduledExecutorService;
+use crate::utils::{EventManagerProxy, EventQueue};
 use bytes::BytesMut;
 use std::any::Any;
 use std::cell::{Cell, RefCell};
@@ -36,7 +36,7 @@ use std::time::Instant;
 pub struct BufferedChannelMixin {
     socket_manager: SocketManager,
     buffer: Rc<RefCell<Buffer>>,
-    thread_channel: ThreadChannel,
+    thread_channel: ThreadChannel<BytesMut, BytesMut>,
     events: EventQueue,
     channels: RefCell<Vec<Box<dyn Any>>>,
     top: Cell<Option<Box<dyn Any + Send + Sync>>>,
@@ -109,7 +109,7 @@ impl BufferedChannelMixin {
         if self.socket_manager.afk_timeout().is_some() {
             self.heartbeat_start_time.set(Instant::now());
         }
-        self.handle_event(manager, Box::new(BufferReceivedEvent::new(message)));
+        self.handle_event(manager, Box::new(MessageReceivedEvent::new(message)));
     }
 
     pub(crate) fn handle_response(&self, size: usize) {

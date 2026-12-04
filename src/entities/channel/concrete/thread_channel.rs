@@ -16,9 +16,8 @@
 
 use crate::entities::ISnowflake;
 use crate::entities::channel::middleman::BufferedChannel;
-use crate::requests::sockactions::ThreadBufferCreateAction;
+use crate::requests::sockactions::ThreadMessageCreateAction;
 use crate::utils::concurrent::{Dispatcher, ScheduledExecutorService};
-use bytes::BytesMut;
 use std::io;
 use std::marker::PhantomData;
 use std::net::SocketAddr;
@@ -29,7 +28,7 @@ use std::sync::{Arc, OnceLock, mpsc};
 /// Every method runs the same method of the [`BufferedChannel`] on the thread of the channel.
 ///
 /// `N` is the type of messages for the next listener, `P` is the type of messages for the parent channel.
-pub struct ThreadChannel<N = BytesMut, P = BytesMut> {
+pub struct ThreadChannel<N, P> {
     id: u64,
     position: usize,
     dispatcher: Arc<Dispatcher>,
@@ -142,13 +141,13 @@ impl<N: 'static, P: Send + 'static> ThreadChannel<N, P> {
     /// Send a message to this channel from any thread.
     ///
     /// This requires an additional step to complete the execution, for example when you call
-    /// [`ThreadBufferCreateAction::queue`]. The message is written on the thread of the channel, the calling thread
+    /// [`ThreadMessageCreateAction::queue`]. The message is written on the thread of the channel, the calling thread
     /// waits for the result. Called on the thread of the channel, the execution fails with [`Deadlock`].
     ///
-    /// [`ThreadBufferCreateAction::queue`]: crate::requests::sockactions::SocketAction::queue
+    /// [`ThreadMessageCreateAction::queue`]: crate::requests::sockactions::SocketAction::queue
     /// [`Deadlock`]: io::ErrorKind::Deadlock
-    pub fn send_buffer(&self, message: P) -> ThreadBufferCreateAction<'_, N, P> {
-        ThreadBufferCreateAction::new(self, message)
+    pub fn send_message(&self, message: P) -> ThreadMessageCreateAction<'_, N, P> {
+        ThreadMessageCreateAction::new(self, message)
     }
 
     /// Closes this channel from any thread, once all pending messages have been sent.

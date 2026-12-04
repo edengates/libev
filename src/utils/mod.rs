@@ -22,6 +22,6 @@ pub(crate) mod config;
 pub(crate) mod buffer;
 pub(crate) use buffer::Buffer;
 mod event_manager;
-pub(crate) use event_manager::{EventManager, EventManagerProvider, EventManagerProxy, EventQueue, cast};
+pub(crate) use event_manager::{EventManager, EventManagerProvider, EventManagerProxy, EventQueue};
 mod interfaced_event_manager;
 pub(crate) use interfaced_event_manager::InterfacedEventManager;

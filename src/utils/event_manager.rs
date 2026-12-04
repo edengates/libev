@@ -17,9 +17,10 @@
 use crate::SocketManager;
 use crate::entities::channel::concrete::ThreadChannel;
 use crate::entities::channel::mixin::middleman::BufferedChannelMixin;
-use crate::requests::Sink;
 use crate::events::Event;
+use crate::requests::Sink;
 use crate::utils::Buffer;
+use bytes::BytesMut;
 use futures_core::future::LocalBoxFuture;
 use std::any::Any;
 use std::cell::RefCell;
@@ -31,7 +32,7 @@ use std::sync::Arc;
 pub type EventQueue = Rc<RefCell<VecDeque<Box<dyn Event>>>>;
 
 pub type EventManagerProvider = Arc<
-    dyn Fn(&SocketManager, &Rc<RefCell<Buffer>>, &ThreadChannel, &EventQueue) -> Rc<dyn EventManagerProxy>
+    dyn Fn(&SocketManager, &Rc<RefCell<Buffer>>, &ThreadChannel<BytesMut, BytesMut>, &EventQueue) -> Rc<dyn EventManagerProxy>
         + Send
         + Sync,
 >;
@@ -89,18 +90,5 @@ impl<P: EventManager> EventManagerProxy for RefCell<P> {
             }
             channel.connect(false);
         })
-    }
-}
-
-pub(crate) fn cast<A: Any, B: Any>(value: A) -> Option<B> {
-    (&mut Some(value) as &mut dyn Any).downcast_mut::<Option<B>>().and_then(Option::take)
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn cast() {
-        assert_eq!(super::cast::<u32, u32>(7), Some(7));
-        assert_eq!(super::cast::<u32, String>(7), None);
     }
 }

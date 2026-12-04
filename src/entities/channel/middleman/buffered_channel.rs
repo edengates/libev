@@ -19,13 +19,12 @@ use crate::entities::ISnowflake;
 use crate::entities::channel::concrete::ThreadChannel;
 use crate::events::channel::update::ChannelUpdateSlowmodeEvent;
 use crate::events::channel::{ChannelDisconnectEvent, ChannelReadyEvent, ChannelTimeoutEvent};
-use crate::events::buffer::BufferReceivedEvent;
+use crate::events::message::MessageReceivedEvent;
 use crate::events::{Event, GenericEvent};
-use crate::requests::sockactions::BufferCreateAction;
+use crate::requests::sockactions::MessageCreateAction;
 use crate::requests::{Sink, WriteCompletion};
-use crate::utils::EventQueue;
 use crate::utils::Buffer;
-use bytes::BytesMut;
+use crate::utils::EventQueue;
 use std::any::Any;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -43,7 +42,7 @@ use std::sync::{Arc, RwLock};
 /// `N` is the type of messages for the next listener, `P` is the type of messages for the parent channel.
 ///
 /// [`ListenerAdapter`]: crate::hooks::ListenerAdapter
-pub struct BufferedChannel<N = BytesMut, P = BytesMut> {
+pub struct BufferedChannel<N, P> {
     socket_manager: SocketManager,
     buffer: Rc<RefCell<Buffer>>,
     thread_channel: ThreadChannel<N, P>,
@@ -113,14 +112,12 @@ impl<N, P> BufferedChannel<N, P> {
         self.handle(Box::new(ChannelReadyEvent));
     }
 
-    /// Passes a received message on as a [`BufferReceivedEvent`].
-    pub fn on_buffer_received(&mut self, message: N)
+    /// Passes a received message on as a [`MessageReceivedEvent`].
+    pub fn on_message_received(&mut self, message: N)
     where
         N: Any + Send,
     {
-        self.handle(Box::new(BufferReceivedEvent::new(
-            message,
-        )));
+        self.handle(Box::new(MessageReceivedEvent::new(message)));
     }
 
     /// Tells the next listener that the peer has gone, with a [`ChannelDisconnectEvent`].
@@ -161,6 +158,7 @@ impl<N, P> BufferedChannel<N, P> {
     /// Returns [`NotConnected`] if the channel has been closed.
     ///
     /// [`ListenerAdapter::write`]: crate::hooks::ListenerAdapter::write
+    /// [`BytesMut`]: bytes::BytesMut
     /// [`flush`]: Self::flush
     /// [`NotConnected`]: io::ErrorKind::NotConnected
     pub fn write(&mut self, message: P) -> io::Result<()> {
@@ -201,9 +199,9 @@ impl<N, P> BufferedChannel<N, P> {
 
     /// Request to flush all pending messages via this channel.
     ///
-    /// [`BufferCreateAction::queue`] calls this method for you.
+    /// [`MessageCreateAction::queue`] calls this method for you.
     ///
-    /// [`BufferCreateAction::queue`]: crate::requests::sockactions::SocketAction::queue
+    /// [`MessageCreateAction::queue`]: crate::requests::sockactions::SocketAction::queue
     pub fn flush(&mut self) {
         Sink::flush(self);
     }
@@ -211,11 +209,11 @@ impl<N, P> BufferedChannel<N, P> {
     /// Send a message to this channel.
     ///
     /// This requires an additional step to complete the execution, for example when you call
-    /// [`BufferCreateAction::queue`].
+    /// [`MessageCreateAction::queue`].
     ///
-    /// [`BufferCreateAction::queue`]: crate::requests::sockactions::SocketAction::queue
-    pub fn send_buffer(&mut self, message: P) -> BufferCreateAction<'_, N, P> {
-        BufferCreateAction::new(self, message)
+    /// [`MessageCreateAction::queue`]: crate::requests::sockactions::SocketAction::queue
+    pub fn send_message(&mut self, message: P) -> MessageCreateAction<'_, N, P> {
+        MessageCreateAction::new(self, message)
     }
 
     /// Close down the current connection of this channel.
@@ -287,14 +285,24 @@ mod tests {
     use super::*;
     use crate::DefaultSocketManagerBuilder;
     use crate::hooks::ListenerAdapter;
-    use crate::utils::concurrent::ScheduledThreadPoolExecutor;
-    use crate::utils::EventManager;
     use crate::requests::BufferedSink;
     use crate::requests::sockactions::SocketAction;
+    use crate::utils::EventManager;
+    use crate::utils::concurrent::ScheduledThreadPoolExecutor;
+    use bytes::BytesMut;
 
     struct GenericEventAdapter;
 
-    impl ListenerAdapter for GenericEventAdapter {}
+    impl ListenerAdapter<BytesMut, BytesMut> for GenericEventAdapter {
+        async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+            channel.on_message_received(message);
+            Ok(())
+        }
+
+        async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+            channel.write(message)
+        }
+    }
 
     #[test]
     fn send() {
@@ -307,7 +315,7 @@ mod tests {
         let port = std::sync::Arc::new(crate::handle::CompletionService::new_factory()(8).unwrap());
         let thread_channel = ThreadChannel::new(0, 0, std::sync::Arc::new(crate::utils::concurrent::Dispatcher::new(&port).0));
         let head = BufferedSink::new(&socket_manager, &buffer, &thread_channel, &EventQueue::default());
-        let mut channel: BufferedChannel = BufferedChannel::new(
+        let mut channel: BufferedChannel<BytesMut, BytesMut> = BufferedChannel::new(
             socket_manager,
             Rc::clone(&buffer),
             thread_channel,
@@ -315,7 +323,7 @@ mod tests {
             head.channel(),
         );
         channel
-            .send_buffer(BytesMut::from(&b"ping"[..]))
+            .send_message(BytesMut::from(&b"ping"[..]))
             .complete()
             .unwrap();
         channel.close();

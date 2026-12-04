@@ -18,13 +18,13 @@ use crate::entities::channel::concrete::ThreadChannel;
 use crate::entities::channel::mixin::ChannelMixin;
 use crate::entities::snowflake::{EPOCH, TIMESTAMP_OFFSET};
 use crate::handle::SocketHandler;
-use crate::handle::{EventArray, CompletionService};
-use crate::utils::concurrent::{Dispatcher, ThreadWaker};
-use rustc_hash::FxHashMap;
-use futures_core::future::LocalBoxFuture;
+use crate::handle::{CompletionService, EventArray};
 use crate::utils::concurrent::scheduled_thread_pool_executor::DelayedWorkQueue;
+use crate::utils::concurrent::{Dispatcher, ThreadWaker};
 use bytes::BytesMut;
+use futures_core::future::LocalBoxFuture;
 use log::{debug, error, warn};
+use rustc_hash::FxHashMap;
 use std::cell::RefCell;
 use std::io;
 use std::mem;
@@ -118,7 +118,7 @@ impl ScheduledExecutorService {
     /// # Panics
     ///
     /// Panics if no [`ScheduledExecutorService`] was created on the current thread.
-    pub(crate) fn thread_channel() -> ThreadChannel {
+    pub(crate) fn thread_channel() -> ThreadChannel<BytesMut, BytesMut> {
         WORKER.with_borrow_mut(|worker| {
             let worker = worker.as_mut().unwrap();
             ThreadChannel::new(worker.snowflake(), 0, Arc::clone(&worker.dispatcher))

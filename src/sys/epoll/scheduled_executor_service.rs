@@ -65,7 +65,9 @@ mod tests {
     use super::*;
     use crate::handle::SocketHandler;
     use crate::DefaultSocketManagerBuilder;
+    use crate::entities::channel::middleman::BufferedChannel;
     use crate::hooks::ListenerAdapter;
+    use bytes::BytesMut;
     use crate::utils::concurrent::{CompletableFuture, Outcome, ScheduledThreadPoolExecutor};
     use crate::handle::socket;
     use crate::handle::{ServerSocketChannel, SocketChannel};
@@ -79,7 +81,16 @@ mod tests {
     #[derive(Clone)]
     struct GenericEventAdapter;
 
-    impl ListenerAdapter for GenericEventAdapter {}
+    impl ListenerAdapter<BytesMut, BytesMut> for GenericEventAdapter {
+        async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+            channel.on_message_received(message);
+            Ok(())
+        }
+
+        async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+            channel.write(message)
+        }
+    }
 
     struct AcceptChannel {
         listener: TcpListener,

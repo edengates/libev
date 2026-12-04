@@ -36,9 +36,13 @@ use std::time::{Duration, Instant};
 #[derive(Clone)]
 struct BufferForwardHandler;
 
-impl ListenerAdapter for BufferForwardHandler {
-    async fn on_buffer_received(&mut self, channel: &mut BufferedChannel, message: BytesMut) -> io::Result<()> {
-        channel.send_buffer(message).await
+impl ListenerAdapter<BytesMut, BytesMut> for BufferForwardHandler {
+    async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.send_message(message).await
+    }
+
+    async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.write(message)
     }
 }
 
@@ -46,25 +50,38 @@ struct TestHandler {
     callback: Sender<Vec<u8>>,
 }
 
-impl ListenerAdapter for TestHandler {
-    async fn on_ready(&mut self, channel: &mut BufferedChannel) -> io::Result<()> {
-        channel.send_buffer(BytesMut::from(&b"ping"[..])).await
+impl ListenerAdapter<BytesMut, BytesMut> for TestHandler {
+    async fn on_ready(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>) -> io::Result<()> {
+        channel.send_message(BytesMut::from(&b"ping"[..])).await
     }
 
-    async fn on_buffer_received(&mut self, channel: &mut BufferedChannel, message: BytesMut) -> io::Result<()> {
+    async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
         self.callback.send(message.to_vec()).ok();
         channel.close();
         Ok(())
+    }
+
+    async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.write(message)
     }
 }
 
 #[derive(Clone)]
 struct SessionInvalidateAdapter;
 
-impl ListenerAdapter for SessionInvalidateAdapter {
-    async fn on_ready(&mut self, channel: &mut BufferedChannel) -> io::Result<()> {
+impl ListenerAdapter<BytesMut, BytesMut> for SessionInvalidateAdapter {
+    async fn on_ready(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>) -> io::Result<()> {
         channel.close();
         Ok(())
+    }
+
+    async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.on_message_received(message);
+        Ok(())
+    }
+
+    async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.write(message)
     }
 }
 
@@ -72,11 +89,20 @@ struct ShardManagerAdapter {
     callback: Sender<usize>,
 }
 
-impl ListenerAdapter for ShardManagerAdapter {
-    async fn on_ready(&mut self, channel: &mut BufferedChannel) -> io::Result<()> {
+impl ListenerAdapter<BytesMut, BytesMut> for ShardManagerAdapter {
+    async fn on_ready(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>) -> io::Result<()> {
         self.callback.send(channel.socket_manager().worker_pool().shards_total()).ok();
         channel.close();
         Ok(())
+    }
+
+    async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.on_message_received(message);
+        Ok(())
+    }
+
+    async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.write(message)
     }
 }
 
@@ -85,17 +111,26 @@ struct ChannelDisconnectAdapter {
     callback: Sender<bool>,
 }
 
-impl ListenerAdapter for ChannelDisconnectAdapter {
-    async fn on_ready(&mut self, channel: &mut BufferedChannel) -> io::Result<()> {
+impl ListenerAdapter<BytesMut, BytesMut> for ChannelDisconnectAdapter {
+    async fn on_ready(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>) -> io::Result<()> {
         self.callback.send(true).ok();
         channel.on_ready();
         Ok(())
     }
 
-    async fn on_channel_disconnect(&mut self, channel: &mut BufferedChannel) -> io::Result<()> {
+    async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.on_message_received(message);
+        Ok(())
+    }
+
+    async fn on_channel_disconnect(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>) -> io::Result<()> {
         self.callback.send(false).ok();
         channel.on_channel_disconnect();
         Ok(())
+    }
+
+    async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.write(message)
     }
 }
 
@@ -104,25 +139,38 @@ struct ChannelUpdateSlowmodeAdapter {
     callback: Sender<bool>,
 }
 
-impl ListenerAdapter for ChannelUpdateSlowmodeAdapter {
-    async fn on_ready(&mut self, channel: &mut BufferedChannel) -> io::Result<()> {
-        channel.send_buffer(BytesMut::zeroed(1024 * 1024)).await
+impl ListenerAdapter<BytesMut, BytesMut> for ChannelUpdateSlowmodeAdapter {
+    async fn on_ready(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>) -> io::Result<()> {
+        channel.send_message(BytesMut::zeroed(1024 * 1024)).await
     }
 
-    async fn on_channel_update_slowmode(&mut self, channel: &mut BufferedChannel) -> io::Result<()> {
+    async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.on_message_received(message);
+        Ok(())
+    }
+
+    async fn on_channel_update_slowmode(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>) -> io::Result<()> {
         self.callback.send(channel.is_locked()).ok();
         Ok(())
+    }
+
+    async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.write(message)
     }
 }
 
 #[derive(Clone)]
-struct BufferReceivedAdapter;
+struct MessageReceivedAdapter;
 
-impl ListenerAdapter for BufferReceivedAdapter {
-    async fn on_buffer_received(&mut self, channel: &mut BufferedChannel, message: BytesMut) -> io::Result<()> {
-        channel.send_buffer(message).await?;
+impl ListenerAdapter<BytesMut, BytesMut> for MessageReceivedAdapter {
+    async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.send_message(message).await?;
         channel.close();
         Ok(())
+    }
+
+    async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.write(message)
     }
 }
 
@@ -133,13 +181,13 @@ struct ThreadListSyncHandler {
 }
 
 impl ThreadListSyncHandler {
-    async fn chunk(&mut self, channel: &mut BufferedChannel) -> io::Result<()> {
+    async fn chunk(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>) -> io::Result<()> {
         while !channel.is_locked() && self.sent < 16 * 1024 * 1024 {
             let chunk: BytesMut = (self.sent..self.sent + 64 * 1024)
                 .map(|index| (index % 251) as u8)
                 .collect();
             self.sent += chunk.len();
-            channel.send_buffer(chunk).await?;
+            channel.send_message(chunk).await?;
         }
         if self.sent >= 16 * 1024 * 1024 {
             channel.close();
@@ -148,19 +196,28 @@ impl ThreadListSyncHandler {
     }
 }
 
-impl ListenerAdapter for ThreadListSyncHandler {
-    async fn on_ready(&mut self, channel: &mut BufferedChannel) -> io::Result<()> {
+impl ListenerAdapter<BytesMut, BytesMut> for ThreadListSyncHandler {
+    async fn on_ready(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>) -> io::Result<()> {
         self.chunk(channel).await?;
         channel.on_ready();
         Ok(())
     }
 
-    async fn on_channel_update_slowmode(&mut self, channel: &mut BufferedChannel) -> io::Result<()> {
+    async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.on_message_received(message);
+        Ok(())
+    }
+
+    async fn on_channel_update_slowmode(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>) -> io::Result<()> {
         self.callback.send(channel.is_locked()).ok();
         if !channel.is_locked() {
             self.chunk(channel).await?;
         }
         Ok(())
+    }
+
+    async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.write(message)
     }
 }
 
@@ -170,25 +227,29 @@ struct SelfDeafenAdapter {
     callback: Sender<Vec<u8>>,
 }
 
-impl ListenerAdapter for SelfDeafenAdapter {
-    async fn on_ready(&mut self, channel: &mut BufferedChannel) -> io::Result<()> {
+impl ListenerAdapter<BytesMut, BytesMut> for SelfDeafenAdapter {
+    async fn on_ready(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>) -> io::Result<()> {
         channel.set_self_deafened(true);
         if self.undeafen {
-            channel.send_buffer(BytesMut::zeroed(16)).await?;
+            channel.send_message(BytesMut::zeroed(16)).await?;
         }
         Ok(())
     }
 
-    async fn on_channel_update_slowmode(&mut self, channel: &mut BufferedChannel) -> io::Result<()> {
+    async fn on_message_received(&mut self, _channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        self.callback.send(message.to_vec()).ok();
+        Ok(())
+    }
+
+    async fn on_channel_update_slowmode(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>) -> io::Result<()> {
         if !channel.is_locked() {
             channel.set_self_deafened(false);
         }
         Ok(())
     }
 
-    async fn on_buffer_received(&mut self, _channel: &mut BufferedChannel, message: BytesMut) -> io::Result<()> {
-        self.callback.send(message.to_vec()).ok();
-        Ok(())
+    async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.write(message)
     }
 }
 
@@ -197,11 +258,20 @@ struct ChannelTimeoutAdapter {
     callback: Sender<()>,
 }
 
-impl ListenerAdapter for ChannelTimeoutAdapter {
-    async fn on_channel_timeout(&mut self, channel: &mut BufferedChannel) -> io::Result<()> {
+impl ListenerAdapter<BytesMut, BytesMut> for ChannelTimeoutAdapter {
+    async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.on_message_received(message);
+        Ok(())
+    }
+
+    async fn on_channel_timeout(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>) -> io::Result<()> {
         self.callback.send(()).ok();
         channel.close();
         Ok(())
+    }
+
+    async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.write(message)
     }
 }
 
@@ -209,13 +279,13 @@ impl ListenerAdapter for ChannelTimeoutAdapter {
 struct StringHandler;
 
 impl ListenerAdapter<BytesMut, String> for StringHandler {
-    async fn on_buffer_received(&mut self, channel: &mut BufferedChannel<String>, message: BytesMut) -> io::Result<()> {
+    async fn on_message_received(&mut self, channel: &mut BufferedChannel<String, BytesMut>, message: BytesMut) -> io::Result<()> {
         let text = String::from_utf8(message.to_vec()).map_err(|_| io::Error::from(io::ErrorKind::InvalidData))?;
-        channel.on_buffer_received(text);
+        channel.on_message_received(text);
         Ok(())
     }
 
-    async fn write(&mut self, channel: &mut BufferedChannel<String>, message: String) -> io::Result<()> {
+    async fn write(&mut self, channel: &mut BufferedChannel<String, BytesMut>, message: String) -> io::Result<()> {
         channel.write(BytesMut::from(message.as_bytes()))
     }
 }
@@ -224,19 +294,27 @@ impl ListenerAdapter<BytesMut, String> for StringHandler {
 struct TextHandler;
 
 impl ListenerAdapter<String, String> for TextHandler {
-    async fn on_buffer_received(&mut self, channel: &mut BufferedChannel<String, String>, message: String) -> io::Result<()> {
-        channel.send_buffer(message.to_uppercase()).await
+    async fn on_message_received(&mut self, channel: &mut BufferedChannel<String, String>, message: String) -> io::Result<()> {
+        channel.send_message(message.to_uppercase()).await
+    }
+
+    async fn write(&mut self, channel: &mut BufferedChannel<String, String>, message: String) -> io::Result<()> {
+        channel.write(message)
     }
 }
 
 #[derive(Clone)]
 struct BufferUpdateHandler;
 
-impl ListenerAdapter for BufferUpdateHandler {
-    async fn on_buffer_received(&mut self, channel: &mut BufferedChannel, message: BytesMut) -> io::Result<()> {
+impl ListenerAdapter<BytesMut, BytesMut> for BufferUpdateHandler {
+    async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
         let delay = channel.socket_manager().worker_pool().provide().delay(Duration::from_millis(50))?;
         delay.await;
-        channel.send_buffer(message).await
+        channel.send_message(message).await
+    }
+
+    async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.write(message)
     }
 }
 
@@ -246,19 +324,23 @@ struct SessionDisconnectAdapter {
     callback: Sender<&'static str>,
 }
 
-impl ListenerAdapter for SessionDisconnectAdapter {
-    async fn on_buffer_received(&mut self, channel: &mut BufferedChannel, _message: BytesMut) -> io::Result<()> {
+impl ListenerAdapter<BytesMut, BytesMut> for SessionDisconnectAdapter {
+    async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, _message: BytesMut) -> io::Result<()> {
         self.callback.send("received").ok();
         channel.socket_manager().worker_pool().provide().delay(self.delay)?.await;
-        let closed = channel.send_buffer(BytesMut::from(&b"late"[..])).await.is_err();
+        let closed = channel.send_message(BytesMut::from(&b"late"[..])).await.is_err();
         self.callback.send(if closed { "closed" } else { "open" }).ok();
         Ok(())
     }
 
-    async fn on_channel_disconnect(&mut self, channel: &mut BufferedChannel) -> io::Result<()> {
+    async fn on_channel_disconnect(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>) -> io::Result<()> {
         self.callback.send("disconnect").ok();
         channel.on_channel_disconnect();
         Ok(())
+    }
+
+    async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.write(message)
     }
 }
 
@@ -267,21 +349,30 @@ struct ErrorResponseAdapter {
     panic: bool,
 }
 
-impl ListenerAdapter for ErrorResponseAdapter {
-    async fn on_buffer_received(&mut self, channel: &mut BufferedChannel, _message: BytesMut) -> io::Result<()> {
+impl ListenerAdapter<BytesMut, BytesMut> for ErrorResponseAdapter {
+    async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, _message: BytesMut) -> io::Result<()> {
         channel.socket_manager().worker_pool().provide().delay(Duration::from_millis(50))?.await;
         if self.panic {
             panic!();
         }
         Err(io::ErrorKind::InvalidData.into())
     }
+
+    async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.write(message)
+    }
 }
 
 #[derive(Clone)]
-struct BufferCreateHandler;
+struct MessageCreateHandler;
 
-impl ListenerAdapter for BufferCreateHandler {
-    async fn write(&mut self, channel: &mut BufferedChannel, message: BytesMut) -> io::Result<()> {
+impl ListenerAdapter<BytesMut, BytesMut> for MessageCreateHandler {
+    async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.on_message_received(message);
+        Ok(())
+    }
+
+    async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
         channel.socket_manager().worker_pool().provide().delay(Duration::from_millis(50))?.await;
         channel.write(message)
     }
@@ -293,14 +384,14 @@ struct CallbackContext {
     callback: Sender<bool>,
 }
 
-impl ListenerAdapter for CallbackContext {
-    async fn on_buffer_received(&mut self, channel: &mut BufferedChannel, message: BytesMut) -> io::Result<()> {
+impl ListenerAdapter<BytesMut, BytesMut> for CallbackContext {
+    async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
         if self.close {
             channel.close();
         }
         let success = self.callback.clone();
         let failure = self.callback.clone();
-        channel.send_buffer(message).queue(
+        channel.send_message(message).queue(
             move |_| {
                 success.send(true).ok();
             },
@@ -309,15 +400,23 @@ impl ListenerAdapter for CallbackContext {
             },
         )
     }
+
+    async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.write(message)
+    }
 }
 
 #[derive(Clone)]
 struct BufferBulkAdapter;
 
-impl ListenerAdapter for BufferBulkAdapter {
-    async fn on_buffer_received(&mut self, channel: &mut BufferedChannel, message: BytesMut) -> io::Result<()> {
-        channel.send_buffer(message.clone()).queue(|_| (), |_| ())?;
-        channel.send_buffer(message).queue(|_| (), |_| ())
+impl ListenerAdapter<BytesMut, BytesMut> for BufferBulkAdapter {
+    async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.send_message(message.clone()).queue(|_| (), |_| ())?;
+        channel.send_message(message).queue(|_| (), |_| ())
+    }
+
+    async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.write(message)
     }
 }
 
@@ -327,15 +426,15 @@ struct BufferHistoryAdapter {
     callback: Sender<Vec<u8>>,
 }
 
-impl ListenerAdapter for BufferHistoryAdapter {
-    async fn on_ready(&mut self, channel: &mut BufferedChannel) -> io::Result<()> {
+impl ListenerAdapter<BytesMut, BytesMut> for BufferHistoryAdapter {
+    async fn on_ready(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>) -> io::Result<()> {
         for chunk in chunks(&self.payload, 64 * 1024) {
-            channel.send_buffer(chunk).queue(|_| (), |_| ())?;
+            channel.send_message(chunk).queue(|_| (), |_| ())?;
         }
         Ok(())
     }
 
-    async fn on_buffer_received(&mut self, channel: &mut BufferedChannel, message: BytesMut) -> io::Result<()> {
+    async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
         self.received.extend_from_slice(&message);
         if self.received.len() >= self.payload.len() {
             self.callback.send(mem::take(&mut self.received)).ok();
@@ -343,32 +442,44 @@ impl ListenerAdapter for BufferHistoryAdapter {
         }
         Ok(())
     }
+
+    async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.write(message)
+    }
 }
 
 #[derive(Clone)]
 struct BufferForwardSlowmodeAdapter;
 
-impl ListenerAdapter for BufferForwardSlowmodeAdapter {
-    async fn on_buffer_received(&mut self, channel: &mut BufferedChannel, message: BytesMut) -> io::Result<()> {
-        channel.send_buffer(message).queue(|_| (), |_| ())
+impl ListenerAdapter<BytesMut, BytesMut> for BufferForwardSlowmodeAdapter {
+    async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.send_message(message).queue(|_| (), |_| ())
     }
 
-    async fn on_channel_update_slowmode(&mut self, channel: &mut BufferedChannel) -> io::Result<()> {
+    async fn on_channel_update_slowmode(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>) -> io::Result<()> {
         channel.set_self_deafened(channel.is_locked());
         Ok(())
+    }
+
+    async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.write(message)
     }
 }
 
 #[derive(Clone)]
 struct SelfDeafenUpdateAdapter;
 
-impl ListenerAdapter for SelfDeafenUpdateAdapter {
-    async fn on_buffer_received(&mut self, channel: &mut BufferedChannel, message: BytesMut) -> io::Result<()> {
+impl ListenerAdapter<BytesMut, BytesMut> for SelfDeafenUpdateAdapter {
+    async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
         channel.set_self_deafened(true);
-        channel.send_buffer(message).await?;
+        channel.send_message(message).await?;
         channel.socket_manager().worker_pool().provide().delay(Duration::from_millis(50))?.await;
         channel.set_self_deafened(false);
         Ok(())
+    }
+
+    async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.write(message)
     }
 }
 
@@ -377,11 +488,20 @@ struct ChannelDeleteAdapter {
     length: usize,
 }
 
-impl ListenerAdapter for ChannelDeleteAdapter {
-    async fn on_ready(&mut self, channel: &mut BufferedChannel) -> io::Result<()> {
-        channel.send_buffer(BytesMut::from(&payload(self.length, 0)[..])).queue(|_| (), |_| ())?;
+impl ListenerAdapter<BytesMut, BytesMut> for ChannelDeleteAdapter {
+    async fn on_ready(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>) -> io::Result<()> {
+        channel.send_message(BytesMut::from(&payload(self.length, 0)[..])).queue(|_| (), |_| ())?;
         channel.close();
         Ok(())
+    }
+
+    async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.on_message_received(message);
+        Ok(())
+    }
+
+    async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.write(message)
     }
 }
 
@@ -391,16 +511,20 @@ struct BufferReceiveAdapter {
     callback: Sender<Vec<u8>>,
 }
 
-impl ListenerAdapter for BufferReceiveAdapter {
-    async fn on_buffer_received(&mut self, _channel: &mut BufferedChannel, message: BytesMut) -> io::Result<()> {
+impl ListenerAdapter<BytesMut, BytesMut> for BufferReceiveAdapter {
+    async fn on_message_received(&mut self, _channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
         self.received.extend_from_slice(&message);
         Ok(())
     }
 
-    async fn on_channel_disconnect(&mut self, channel: &mut BufferedChannel) -> io::Result<()> {
+    async fn on_channel_disconnect(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>) -> io::Result<()> {
         self.callback.send(mem::take(&mut self.received)).ok();
         channel.on_channel_disconnect();
         Ok(())
+    }
+
+    async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.write(message)
     }
 }
 
@@ -410,8 +534,8 @@ struct SessionResumeAdapter {
     callback: Sender<Vec<u8>>,
 }
 
-impl ListenerAdapter for SessionResumeAdapter {
-    async fn on_buffer_received(&mut self, channel: &mut BufferedChannel, message: BytesMut) -> io::Result<()> {
+impl ListenerAdapter<BytesMut, BytesMut> for SessionResumeAdapter {
+    async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
         self.received.extend_from_slice(&message);
         if !self.paused && self.received.len() >= 128 * 1024 {
             self.paused = true;
@@ -422,31 +546,53 @@ impl ListenerAdapter for SessionResumeAdapter {
         Ok(())
     }
 
-    async fn on_channel_disconnect(&mut self, _channel: &mut BufferedChannel) -> io::Result<()> {
+    async fn on_channel_disconnect(&mut self, _channel: &mut BufferedChannel<BytesMut, BytesMut>) -> io::Result<()> {
         self.callback.send(mem::take(&mut self.received)).ok();
         Ok(())
+    }
+
+    async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.write(message)
     }
 }
 
 #[derive(Clone)]
 struct ChannelCloseAdapter;
 
-impl ListenerAdapter for ChannelCloseAdapter {
-    async fn on_ready(&mut self, channel: &mut BufferedChannel) -> io::Result<()> {
+impl ListenerAdapter<BytesMut, BytesMut> for ChannelCloseAdapter {
+    async fn on_ready(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>) -> io::Result<()> {
         channel.close();
         channel.close();
         Ok(())
+    }
+
+    async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.on_message_received(message);
+        Ok(())
+    }
+
+    async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.write(message)
     }
 }
 
 #[derive(Clone)]
 struct BufferBulkSendAdapter;
 
-impl ListenerAdapter for BufferBulkSendAdapter {
-    async fn on_ready(&mut self, channel: &mut BufferedChannel) -> io::Result<()> {
-        channel.send_buffer(BytesMut::zeroed(4 * 1024 * 1024)).queue(|_| (), |_| ())?;
+impl ListenerAdapter<BytesMut, BytesMut> for BufferBulkSendAdapter {
+    async fn on_ready(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>) -> io::Result<()> {
+        channel.send_message(BytesMut::zeroed(4 * 1024 * 1024)).queue(|_| (), |_| ())?;
         channel.close();
         Ok(())
+    }
+
+    async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.on_message_received(message);
+        Ok(())
+    }
+
+    async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.write(message)
     }
 }
 
@@ -454,13 +600,22 @@ struct BufferBulkWriteAdapter {
     payload: Vec<u8>,
 }
 
-impl ListenerAdapter for BufferBulkWriteAdapter {
-    async fn on_ready(&mut self, channel: &mut BufferedChannel) -> io::Result<()> {
+impl ListenerAdapter<BytesMut, BytesMut> for BufferBulkWriteAdapter {
+    async fn on_ready(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>) -> io::Result<()> {
         for chunk in chunks(&self.payload, 8 * 1024) {
             channel.write(chunk)?;
         }
         channel.flush();
         Ok(())
+    }
+
+    async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.on_message_received(message);
+        Ok(())
+    }
+
+    async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.write(message)
     }
 }
 
@@ -469,20 +624,24 @@ struct BufferPayloadAdapter {
     callback: Sender<Vec<u8>>,
 }
 
-impl ListenerAdapter for BufferPayloadAdapter {
-    async fn on_ready(&mut self, channel: &mut BufferedChannel) -> io::Result<()> {
-        channel.send_buffer(BytesMut::from(&b"payload"[..])).queue(|_| (), |_| ())?;
+impl ListenerAdapter<BytesMut, BytesMut> for BufferPayloadAdapter {
+    async fn on_ready(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>) -> io::Result<()> {
+        channel.send_message(BytesMut::from(&b"payload"[..])).queue(|_| (), |_| ())?;
         channel.on_ready();
         Ok(())
     }
 
-    async fn on_buffer_received(&mut self, channel: &mut BufferedChannel, message: BytesMut) -> io::Result<()> {
+    async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
         self.received.extend_from_slice(&message);
         if self.received.len() >= b"payload".len() {
             self.callback.send(mem::take(&mut self.received)).ok();
             channel.close();
         }
         Ok(())
+    }
+
+    async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.write(message)
     }
 }
 
@@ -494,23 +653,41 @@ struct GuildReadyAdapter {
 }
 
 #[cfg(unix)]
-impl ListenerAdapter for GuildReadyAdapter {
-    async fn on_ready(&mut self, channel: &mut BufferedChannel) -> io::Result<()> {
+impl ListenerAdapter<BytesMut, BytesMut> for GuildReadyAdapter {
+    async fn on_ready(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>) -> io::Result<()> {
         self.callback.send(self.id).ok();
         channel.close();
         Ok(())
+    }
+
+    async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.on_message_received(message);
+        Ok(())
+    }
+
+    async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.write(message)
     }
 }
 
 #[derive(Clone)]
 struct ThreadChannelAdapter {
-    callback: Sender<ThreadChannel>,
+    callback: Sender<ThreadChannel<BytesMut, BytesMut>>,
 }
 
-impl ListenerAdapter for ThreadChannelAdapter {
-    async fn on_ready(&mut self, channel: &mut BufferedChannel) -> io::Result<()> {
+impl ListenerAdapter<BytesMut, BytesMut> for ThreadChannelAdapter {
+    async fn on_ready(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>) -> io::Result<()> {
         self.callback.send(channel.thread_channel().clone()).ok();
         Ok(())
+    }
+
+    async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.on_message_received(message);
+        Ok(())
+    }
+
+    async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.write(message)
     }
 }
 
@@ -524,6 +701,15 @@ impl ListenerAdapter<String, String> for ThreadTextAdapter {
         self.callback.send(channel.thread_channel().clone()).ok();
         Ok(())
     }
+
+    async fn on_message_received(&mut self, channel: &mut BufferedChannel<String, String>, message: String) -> io::Result<()> {
+        channel.on_message_received(message);
+        Ok(())
+    }
+
+    async fn write(&mut self, channel: &mut BufferedChannel<String, String>, message: String) -> io::Result<()> {
+        channel.write(message)
+    }
 }
 
 #[derive(Clone)]
@@ -531,10 +717,10 @@ struct QueueAdapter {
     callback: Sender<io::Result<()>>,
 }
 
-impl ListenerAdapter for QueueAdapter {
-    async fn on_ready(&mut self, channel: &mut BufferedChannel) -> io::Result<()> {
+impl ListenerAdapter<BytesMut, BytesMut> for QueueAdapter {
+    async fn on_ready(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>) -> io::Result<()> {
         let (success, failure) = (self.callback.clone(), self.callback.clone());
-        channel.thread_channel().send_buffer(BytesMut::from(&b"ping"[..])).queue(
+        channel.thread_channel().send_message(BytesMut::from(&b"ping"[..])).queue(
             move |_| {
                 success.send(Ok(())).ok();
             },
@@ -544,6 +730,15 @@ impl ListenerAdapter for QueueAdapter {
         );
         Ok(())
     }
+
+    async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.on_message_received(message);
+        Ok(())
+    }
+
+    async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.write(message)
+    }
 }
 
 #[derive(Clone)]
@@ -551,11 +746,20 @@ struct DeadLockAdapter {
     callback: Sender<io::Result<()>>,
 }
 
-impl ListenerAdapter for DeadLockAdapter {
-    async fn on_ready(&mut self, channel: &mut BufferedChannel) -> io::Result<()> {
-        let data = channel.thread_channel().send_buffer(BytesMut::from(&b"ping"[..])).complete();
+impl ListenerAdapter<BytesMut, BytesMut> for DeadLockAdapter {
+    async fn on_ready(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>) -> io::Result<()> {
+        let data = channel.thread_channel().send_message(BytesMut::from(&b"ping"[..])).complete();
         self.callback.send(data).ok();
         Ok(())
+    }
+
+    async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.on_message_received(message);
+        Ok(())
+    }
+
+    async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.write(message)
     }
 }
 
@@ -810,7 +1014,7 @@ fn thread_channel() {
     thread::spawn(move || {
         channel.write(BytesMut::from(&b"pi"[..])).unwrap();
         channel.flush().unwrap();
-        let sent = channel.send_buffer(BytesMut::from(&b"ng"[..])).map(|_| "sent").complete();
+        let sent = channel.send_message(BytesMut::from(&b"ng"[..])).map(|_| "sent").complete();
         assert_eq!(sent.unwrap(), "sent");
         channel.set_self_deafened(true).unwrap();
         channel.close().unwrap();
@@ -887,7 +1091,7 @@ fn thread_queue() {
     let (callback, results) = mpsc::channel();
     let (success, failure) = (callback.clone(), callback);
     let caller = thread::current().id();
-    channel.send_buffer(BytesMut::from(&b"ping"[..])).queue(
+    channel.send_message(BytesMut::from(&b"ping"[..])).queue(
         move |_| {
             success.send((Ok(()), thread::current().id())).ok();
         },
@@ -907,7 +1111,7 @@ fn thread_queue() {
     }
     let (callback, results) = mpsc::channel();
     let (success, failure) = (callback.clone(), callback);
-    channel.send_buffer(BytesMut::from(&b"pong"[..])).queue(
+    channel.send_message(BytesMut::from(&b"pong"[..])).queue(
         move |_| {
             success.send((Ok(()), thread::current().id())).ok();
         },
@@ -953,7 +1157,7 @@ fn thread_pipeline() {
     let channel = receiver.recv_timeout(Duration::from_secs(5)).unwrap();
     assert!(server.get_channel_by_id::<String, String>(channel.id()).is_some());
     thread::spawn(move || {
-        channel.send_buffer(String::from("ping")).complete().unwrap();
+        channel.send_message(String::from("ping")).complete().unwrap();
         channel.close().unwrap();
     })
     .join()
@@ -997,7 +1201,7 @@ fn await_shutdown() {
     let manager = DefaultSocketManagerBuilder::new()
         .set_socket_pool(shard_manager(1))
         .set_worker_pool(shard_manager(1))
-        .add_event_listener(BufferReceivedAdapter)
+        .add_event_listener(MessageReceivedAdapter)
         .build()
         .unwrap();
     manager.shutdown();
@@ -1024,7 +1228,7 @@ fn shutdown() {
     client.read_to_end(&mut received).unwrap();
     assert_eq!(received.len(), 1024 * 1024);
     assert!(server.await_shutdown(Duration::from_secs(5)));
-    assert!(std::net::TcpListener::bind(address).is_ok());
+    assert!(TcpListener::bind(address).is_ok());
 }
 
 #[test]
@@ -1047,7 +1251,7 @@ fn concurrent() {
     let server = DefaultSocketManagerBuilder::new()
         .set_socket_pool(shard_manager(1))
         .set_worker_pool(shard_manager(1))
-        .add_event_listener(BufferReceivedAdapter)
+        .add_event_listener(MessageReceivedAdapter)
         .build()
         .unwrap();
     let address = server.bind("127.0.0.1:0").unwrap();
@@ -1231,18 +1435,18 @@ struct SwitchableHandler {
 }
 
 impl ListenerAdapter<BytesMut, String> for SwitchableHandler {
-    async fn on_buffer_received(&mut self, channel: &mut BufferedChannel<String>, message: BytesMut) -> io::Result<()> {
+    async fn on_message_received(&mut self, channel: &mut BufferedChannel<String, BytesMut>, message: BytesMut) -> io::Result<()> {
         let text = String::from_utf8_lossy(&message).into_owned();
-        channel.on_buffer_received(text);
+        channel.on_message_received(text);
         Ok(())
     }
 
-    async fn write(&mut self, channel: &mut BufferedChannel<String>, message: String) -> io::Result<()> {
+    async fn write(&mut self, channel: &mut BufferedChannel<String, BytesMut>, message: String) -> io::Result<()> {
         let message = if self.uppercase { message.to_uppercase() } else { message };
         channel.write(BytesMut::from(message.as_bytes()))
     }
 
-    async fn handle_event(&mut self, _channel: &mut BufferedChannel<String>, mut event: Box<dyn GenericEvent>) -> io::Result<()> {
+    async fn handle_event(&mut self, _channel: &mut BufferedChannel<String, BytesMut>, mut event: Box<dyn GenericEvent>) -> io::Result<()> {
         self.uppercase = event.downcast_mut::<Uppercase>().is_some();
         Ok(())
     }
@@ -1252,10 +1456,14 @@ impl ListenerAdapter<BytesMut, String> for SwitchableHandler {
 struct SwitchingHandler;
 
 impl ListenerAdapter<String, String> for SwitchingHandler {
-    async fn on_buffer_received(&mut self, channel: &mut BufferedChannel<String, String>, message: String) -> io::Result<()> {
-        channel.send_buffer(message.clone()).await?;
+    async fn on_message_received(&mut self, channel: &mut BufferedChannel<String, String>, message: String) -> io::Result<()> {
+        channel.send_message(message.clone()).await?;
         channel.send_event(Box::new(Uppercase))?;
-        channel.send_buffer(message).await
+        channel.send_message(message).await
+    }
+
+    async fn write(&mut self, channel: &mut BufferedChannel<String, String>, message: String) -> io::Result<()> {
+        channel.write(message)
     }
 }
 
@@ -1281,7 +1489,12 @@ fn send_event() {
 struct RejectingEncoder;
 
 impl ListenerAdapter<BytesMut, String> for RejectingEncoder {
-    async fn write(&mut self, channel: &mut BufferedChannel<String>, message: String) -> io::Result<()> {
+    async fn on_message_received(&mut self, channel: &mut BufferedChannel<String, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.on_message_received(String::from_utf8_lossy(&message).into_owned());
+        Ok(())
+    }
+
+    async fn write(&mut self, channel: &mut BufferedChannel<String, BytesMut>, message: String) -> io::Result<()> {
         if message == "bad" {
             return Err(io::ErrorKind::InvalidInput.into());
         }
@@ -1311,17 +1524,26 @@ struct WriteResultHandler {
 impl ListenerAdapter<String, String> for WriteResultHandler {
     async fn on_ready(&mut self, channel: &mut BufferedChannel<String, String>) -> io::Result<()> {
         if self.await_bad {
-            channel.send_buffer(String::from("bad")).await?;
+            channel.send_message(String::from("bad")).await?;
         } else {
             let (success, failure) = report(&self.callback);
-            channel.send_buffer(String::from("bad")).queue(success, failure)?;
+            channel.send_message(String::from("bad")).queue(success, failure)?;
         }
         let (success, failure) = report(&self.callback);
-        channel.send_buffer(String::from("good")).queue(success, failure)
+        channel.send_message(String::from("good")).queue(success, failure)
+    }
+
+    async fn on_message_received(&mut self, channel: &mut BufferedChannel<String, String>, message: String) -> io::Result<()> {
+        channel.on_message_received(message);
+        Ok(())
+    }
+
+    async fn write(&mut self, channel: &mut BufferedChannel<String, String>, message: String) -> io::Result<()> {
+        channel.write(message)
     }
 }
 
-fn write_results(await_bad: bool) -> (std::sync::mpsc::Receiver<Result<(), io::ErrorKind>>, TcpStream, libev::SocketManager) {
+fn write_results(await_bad: bool) -> (mpsc::Receiver<Result<(), io::ErrorKind>>, TcpStream, libev::SocketManager) {
     let (sender, receiver) = mpsc::channel();
     let server = DefaultSocketManagerBuilder::new()
         .set_socket_pool(shard_manager(1))
@@ -1363,10 +1585,19 @@ struct ShardChannelAdapter {
     callback: Sender<(thread::ThreadId, ThreadChannel<BytesMut, BytesMut>)>,
 }
 
-impl ListenerAdapter for ShardChannelAdapter {
-    async fn on_ready(&mut self, channel: &mut BufferedChannel) -> io::Result<()> {
+impl ListenerAdapter<BytesMut, BytesMut> for ShardChannelAdapter {
+    async fn on_ready(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>) -> io::Result<()> {
         self.callback.send((thread::current().id(), channel.thread_channel().clone())).ok();
         Ok(())
+    }
+
+    async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.on_message_received(message);
+        Ok(())
+    }
+
+    async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.write(message)
     }
 }
 
@@ -1567,7 +1798,7 @@ fn queue() {
     let (sender, receiver) = mpsc::channel();
     let server = DefaultSocketManagerBuilder::new()
         .set_socket_pool(shard_manager(1))
-        .add_event_listener(BufferCreateHandler)
+        .add_event_listener(MessageCreateHandler)
         .add_event_listener(CallbackContext { close: false, callback: sender.clone() })
         .build()
         .unwrap();
@@ -1595,7 +1826,7 @@ fn queue() {
 fn lock() {
     let server = DefaultSocketManagerBuilder::new()
         .set_socket_pool(shard_manager(1))
-        .add_event_listener(BufferCreateHandler)
+        .add_event_listener(MessageCreateHandler)
         .add_event_listener(BufferBulkAdapter)
         .build()
         .unwrap();
@@ -1974,11 +2205,20 @@ struct RemoteAddressAdapter {
     callback: Sender<(Option<SocketAddr>, Option<SocketAddr>)>,
 }
 
-impl ListenerAdapter for RemoteAddressAdapter {
-    async fn on_ready(&mut self, channel: &mut BufferedChannel) -> io::Result<()> {
+impl ListenerAdapter<BytesMut, BytesMut> for RemoteAddressAdapter {
+    async fn on_ready(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>) -> io::Result<()> {
         self.callback.send((channel.remote_address(), channel.thread_channel().remote_address())).ok();
         channel.close();
         Ok(())
+    }
+
+    async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.on_message_received(message);
+        Ok(())
+    }
+
+    async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.write(message)
     }
 }
 

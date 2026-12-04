@@ -17,7 +17,7 @@
 use crate::handle::event::Event;
 use crate::handle::socket::{last_error, socket, socket_address};
 use crate::handle::{Completion, CompletionService, Request};
-use crate::utils::concurrent::{ScheduledExecutorService, SHUTDOWN};
+use crate::utils::concurrent::{SHUTDOWN, ScheduledExecutorService};
 use log::error;
 use rustc_hash::FxHashMap;
 use socket2::{SockAddr, SockRef};
@@ -278,14 +278,15 @@ fn connect_ex(socket: SOCKET) -> io::Result<LPFN_CONNECTEX> {
 
 #[cfg(test)]
 mod tests {
-    use crate::{DefaultSocketManagerBuilder, SocketManager};
-    use crate::hooks::ListenerAdapter;
-    use crate::utils::concurrent::{CompletableFuture, Outcome, ScheduledThreadPoolExecutor};
-    use crate::handle::{ServerSocketChannel, SocketChannel, socket};
+    use crate::entities::channel::middleman::BufferedChannel;
+    use crate::handle::Completion;
     use crate::handle::CompletionService;
     use crate::handle::event::Event;
-    use crate::handle::Completion;
+    use crate::handle::{ServerSocketChannel, SocketChannel, socket};
+    use crate::hooks::ListenerAdapter;
     use crate::utils::concurrent::ScheduledExecutorService;
+    use crate::utils::concurrent::{CompletableFuture, Outcome, ScheduledThreadPoolExecutor};
+    use crate::{DefaultSocketManagerBuilder, SocketManager};
     use bytes::BytesMut;
     use std::io::{self, Read, Write};
     use std::mem;
@@ -303,7 +304,16 @@ mod tests {
     #[derive(Clone)]
     struct GenericEventAdapter;
 
-    impl ListenerAdapter for GenericEventAdapter {}
+    impl ListenerAdapter<BytesMut, BytesMut> for GenericEventAdapter {
+        async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+            channel.on_message_received(message);
+            Ok(())
+        }
+
+        async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+            channel.write(message)
+        }
+    }
 
     fn listener() -> TcpListener {
         TcpListener::bind("127.0.0.1:0").unwrap()

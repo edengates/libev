@@ -15,35 +15,32 @@
  */
 
 use crate::events::{Event, GenericEvent};
-use bytes::BytesMut;
 use std::any::Any;
 
 /// Indicates that a message was received in a [`BufferedChannel`].
 ///
 /// [`BufferedChannel`]: crate::entities::channel::middleman::BufferedChannel
-pub struct BufferReceivedEvent<T = BytesMut> {
-    buffer: T,
+pub struct MessageReceivedEvent<T> {
+    message: T,
 }
 
-impl BufferReceivedEvent {
+impl<T> MessageReceivedEvent<T> {
     pub const IDENTIFIER: usize = 1 << 1;
-}
 
-impl<T> BufferReceivedEvent<T> {
-    pub(crate) fn new(buffer: T) -> Self {
-        Self { buffer }
+    pub(crate) fn new(message: T) -> Self {
+        Self { message }
     }
 
     /// The received message.
-    pub fn buffer(self) -> T {
-        self.buffer
+    pub fn message(self) -> T {
+        self.message
     }
 }
 
-impl<T: Any + Send> GenericEvent for BufferReceivedEvent<T> {}
+impl<T: Any + Send> GenericEvent for MessageReceivedEvent<T> {}
 
-impl<T: Any + Send> Event for BufferReceivedEvent<T> {
+impl<T: Any + Send> Event for MessageReceivedEvent<T> {
     fn identifier(&self) -> usize {
-        BufferReceivedEvent::IDENTIFIER
+        MessageReceivedEvent::<T>::IDENTIFIER
     }
 }

@@ -15,12 +15,13 @@
  */
 
 use crate::entities::channel::concrete::ThreadChannel;
-use crate::utils::concurrent::{CompletableFuture, ScheduledThreadPoolExecutor};
-use crate::utils::{EventQueue, EventManagerProvider, EventManagerProxy};
 use crate::handle::{self, socket};
 use crate::utils::Buffer;
 use crate::utils::cache::ChannelCacheView;
+use crate::utils::concurrent::{CompletableFuture, ScheduledThreadPoolExecutor};
 use crate::utils::config::{SocketConfig, ThreadingConfig};
+use crate::utils::{EventManagerProvider, EventManagerProxy, EventQueue};
+use bytes::BytesMut;
 use std::any::Any;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -204,7 +205,7 @@ impl SocketManager {
     pub(crate) fn proxy(
         &self,
         buffer: &Rc<RefCell<Buffer>>,
-        thread_channel: &ThreadChannel,
+        thread_channel: &ThreadChannel<BytesMut, BytesMut>,
         inbound: &EventQueue,
     ) -> Rc<dyn EventManagerProxy> {
         (self.inner.provider)(self, buffer, thread_channel, inbound)

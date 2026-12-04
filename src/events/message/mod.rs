@@ -17,6 +17,6 @@
 //! Events that are fired for messages in a [`BufferedChannel`], such as [receiving].
 //!
 //! [`BufferedChannel`]: crate::entities::channel::middleman::BufferedChannel
-//! [receiving]: BufferReceivedEvent
-mod buffer_received_event;
-pub use buffer_received_event::BufferReceivedEvent;
+//! [receiving]: MessageReceivedEvent
+mod message_received_event;
+pub use message_received_event::MessageReceivedEvent;

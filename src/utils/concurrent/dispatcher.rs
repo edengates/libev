@@ -17,9 +17,9 @@
 use crate::handle::CompletionService;
 use crate::utils::concurrent::{DISPATCH, Task};
 use std::io;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::Arc;
 
 /// Sends tasks to the thread of a [`ScheduledExecutorService`](crate::utils::concurrent::ScheduledExecutorService) and
 /// wakes it up.
