@@ -15,7 +15,8 @@
  */
 
 use crate::entities::channel::middleman::BufferedChannel;
-use crate::events::GenericEvent;
+use crate::events::{GenericEvent, Sealed};
+use crate::hooks::EventListener;
 use std::any::Any;
 use std::io;
 
@@ -27,14 +28,15 @@ use std::io;
 /// the socket. Every listener implements [`on_message_received`] and [`write`], by default every other method passes
 /// the event or message on through the [`BufferedChannel`].
 ///
-/// `I` is the type of the messages from the socket side, `O` is the type of the messages for the next listener.
+/// `I` is the type of the messages from the socket side, `O` is the type of the messages for the next listener, `E`
+/// is the type of the specific events pushed to the [`EventListener`].
 /// If a method returns an error, the [`BufferedChannel`] is closed.
 ///
 /// [`add_event_listener_provider`]: crate::DefaultSocketManagerBuilder::add_event_listener_provider
 /// [`on_message_received`]: Self::on_message_received
 /// [`write`]: Self::write
 #[allow(async_fn_in_trait)]
-pub trait ListenerAdapter<I: Any + Send, O: Any + Send>: Send {
+pub trait ListenerAdapter<I: Any + Send, O: Any + Send, E: ?Sized + Sealed = dyn GenericEvent>: EventListener<I, O, E> + Send {
     /// The channel is connected now.
     async fn on_ready(&mut self, channel: &mut BufferedChannel<O, I>) -> io::Result<()> {
         channel.on_ready();
@@ -64,12 +66,6 @@ pub trait ListenerAdapter<I: Any + Send, O: Any + Send>: Send {
         Ok(())
     }
 
-    /// Handles any other [`GenericEvent`].
-    async fn on_generic_event(&mut self, channel: &mut BufferedChannel<O, I>, event: Box<dyn GenericEvent>) -> io::Result<()> {
-        channel.on_generic_event(event);
-        Ok(())
-    }
-
     /// Handles a message from the next listener, for example to encode it.
     async fn write(&mut self, channel: &mut BufferedChannel<O, I>, message: O) -> io::Result<()>;
 
@@ -77,17 +73,5 @@ pub trait ListenerAdapter<I: Any + Send, O: Any + Send>: Send {
     async fn close(&mut self, channel: &mut BufferedChannel<O, I>) -> io::Result<()> {
         channel.close();
         Ok(())
-    }
-
-    /// Handles [`BufferedChannel::send_event`] of the next listener, for example to change how this listener decodes
-    /// the following messages.
-    ///
-    /// # Errors
-    ///
-    /// By default returns [`NotConnected`] if the channel has been closed.
-    ///
-    /// [`NotConnected`]: io::ErrorKind::NotConnected
-    async fn handle_event(&mut self, channel: &mut BufferedChannel<O, I>, event: Box<dyn GenericEvent>) -> io::Result<()> {
-        channel.send_event(event)
     }
 }

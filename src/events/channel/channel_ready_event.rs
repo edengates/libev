@@ -22,7 +22,7 @@ use crate::events::{Event, GenericEvent};
 pub struct ChannelReadyEvent;
 
 impl ChannelReadyEvent {
-    pub const IDENTIFIER: usize = 1 << 0;
+    pub(crate) const IDENTIFIER: usize = 1 << 0;
 }
 
 impl GenericEvent for ChannelReadyEvent {}

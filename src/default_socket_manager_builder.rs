@@ -16,6 +16,7 @@
 
 use crate::SocketManager;
 use crate::entities::channel::concrete::ThreadChannel;
+use crate::events::Sealed;
 use crate::handle::socket;
 use crate::hooks::ListenerAdapter;
 use crate::requests::BufferedSink;
@@ -345,20 +346,22 @@ impl<P: EventManager> DefaultSocketManagerBuilder<P> {
     /// Adds the listener to the list of listeners that will be used to populate the [`SocketManager`] object.
     ///
     /// Every channel uses its own clone of the listener. Listeners are called in the order they are added.
-    pub fn add_event_listener<L, O>(self, listener: L) -> DefaultSocketManagerBuilder<InterfacedEventManager<P, L, O>>
+    pub fn add_event_listener<L, O, E>(self, listener: L) -> DefaultSocketManagerBuilder<InterfacedEventManager<P, L, O, E>>
     where
-        L: ListenerAdapter<P::Output, O> + Clone + Sync + 'static,
+        L: ListenerAdapter<P::Output, O, E> + Clone + Sync + 'static,
         O: Any + Send,
+        E: ?Sized + Sealed,
     {
-        self.add_event_listener_provider::<_, L, O>(move || listener.clone())
+        self.add_event_listener_provider::<_, L, O, E>(move || listener.clone())
     }
 
     /// Like [`add_event_listener`](Self::add_event_listener), but the provider is called once for each new channel.
-    pub fn add_event_listener_provider<F, L, O>(self, provider: F) -> DefaultSocketManagerBuilder<InterfacedEventManager<P, L, O>>
+    pub fn add_event_listener_provider<F, L, O, E>(self, provider: F) -> DefaultSocketManagerBuilder<InterfacedEventManager<P, L, O, E>>
     where
         F: Fn() -> L + Send + Sync + 'static,
-        L: ListenerAdapter<P::Output, O> + 'static,
+        L: ListenerAdapter<P::Output, O, E> + 'static,
         O: Any + Send,
+        E: ?Sized + Sealed,
     {
         let factory = Arc::clone(&self.factory);
         self.set_factory(Arc::new(move |socket_manager, buffer, thread_channel, inbound| {

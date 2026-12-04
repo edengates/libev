@@ -32,3 +32,33 @@ impl dyn GenericEvent {
         (self as &mut dyn Any).downcast_mut::<T>()
     }
 }
+
+/// The types a listener can receive its events as, either `dyn GenericEvent` or a single event type.
+pub trait Sealed: 'static {
+    fn downcast(event: Box<dyn GenericEvent>) -> Result<Box<Self>, Box<dyn GenericEvent>>;
+
+    fn upcast(self: Box<Self>) -> Box<dyn GenericEvent>;
+}
+
+impl Sealed for dyn GenericEvent {
+    fn downcast(event: Box<dyn GenericEvent>) -> Result<Box<Self>, Box<dyn GenericEvent>> {
+        Ok(event)
+    }
+
+    fn upcast(self: Box<Self>) -> Box<dyn GenericEvent> {
+        self
+    }
+}
+
+impl<T: GenericEvent> Sealed for T {
+    fn downcast(event: Box<dyn GenericEvent>) -> Result<Box<Self>, Box<dyn GenericEvent>> {
+        if !event.is::<T>() {
+            return Err(event);
+        }
+        (event as Box<dyn Any>).downcast::<T>().map_err(|_| unreachable!())
+    }
+
+    fn upcast(self: Box<Self>) -> Box<dyn GenericEvent> {
+        self
+    }
+}

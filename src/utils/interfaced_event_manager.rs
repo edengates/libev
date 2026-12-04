@@ -20,7 +20,7 @@ use crate::entities::channel::middleman::BufferedChannel;
 use crate::events::message::MessageReceivedEvent;
 use crate::events::channel::update::ChannelUpdateSlowmodeEvent;
 use crate::events::channel::{ChannelDisconnectEvent, ChannelReadyEvent, ChannelTimeoutEvent};
-use crate::events::{Event, GenericEvent};
+use crate::events::{GenericEvent, Sealed};
 use crate::hooks::ListenerAdapter;
 use crate::requests::{Sink, WriteCompletion};
 use crate::utils::Buffer;
@@ -30,17 +30,19 @@ use std::any::Any;
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::io;
+use std::marker::PhantomData;
 use std::rc::Rc;
 
-pub struct InterfacedEventManager<P: EventManager, L, O> {
+pub struct InterfacedEventManager<P: EventManager, L, O, E: ?Sized> {
     lower: P,
     listener: L,
     channel: BufferedChannel<O, P::Output>,
     events: EventQueue,
     outbound: Rc<RefCell<VecDeque<Command<O>>>>,
+    marker: PhantomData<fn(Box<E>)>,
 }
 
-impl<P: EventManager, L, O: Any + Send> InterfacedEventManager<P, L, O> {
+impl<P: EventManager, L, O: Any + Send, E: ?Sized> InterfacedEventManager<P, L, O, E> {
     pub(crate) fn new(
         lower: P,
         listener: L,
@@ -62,18 +64,20 @@ impl<P: EventManager, L, O: Any + Send> InterfacedEventManager<P, L, O> {
             channel,
             events,
             outbound: Rc::default(),
+            marker: PhantomData,
         }
     }
 }
 
-impl<P, L, O> InterfacedEventManager<P, L, O>
+impl<P, L, O, E> InterfacedEventManager<P, L, O, E>
 where
     P: EventManager,
-    L: ListenerAdapter<P::Output, O> + 'static,
+    L: ListenerAdapter<P::Output, O, E> + 'static,
     O: Any + Send,
+    E: ?Sized + Sealed,
 {
-    async fn handle_event(&mut self, event: Box<dyn Event>) -> io::Result<()> {
-        match event.identifier() {
+    async fn handle_event(&mut self, (identifier, event): (usize, Box<dyn GenericEvent>)) -> io::Result<()> {
+        match identifier {
             ChannelReadyEvent::IDENTIFIER => self.listener.on_ready(&mut self.channel).await,
             MessageReceivedEvent::<P::Output>::IDENTIFIER => {
                 let event = (event as Box<dyn Any>)
@@ -84,12 +88,13 @@ where
             ChannelDisconnectEvent::IDENTIFIER => self.listener.on_channel_disconnect(&mut self.channel).await,
             ChannelUpdateSlowmodeEvent::IDENTIFIER => self.listener.on_channel_update_slowmode(&mut self.channel).await,
             ChannelTimeoutEvent::IDENTIFIER => self.listener.on_channel_timeout(&mut self.channel).await,
-            _ => {
-                let event = (event as Box<dyn Any>)
-                    .downcast::<Box<dyn GenericEvent>>()
-                    .map_err(|_| io::ErrorKind::InvalidInput)?;
-                self.listener.on_generic_event(&mut self.channel, *event).await
-            }
+            _ => match E::downcast(event) {
+                Ok(event) => self.listener.on_generic_event(&mut self.channel, event).await,
+                Err(event) => {
+                    self.channel.on_generic_event(event);
+                    Ok(())
+                }
+            },
         }
     }
 
@@ -106,16 +111,20 @@ where
                 Ok(())
             }
             Command::Close => self.listener.close(&mut self.channel).await,
-            Command::Event(event) => self.listener.handle_event(&mut self.channel, event).await,
+            Command::Event(event) => match E::downcast(event) {
+                Ok(event) => self.listener.handle_event(&mut self.channel, event).await,
+                Err(event) => self.channel.send_event(event),
+            },
         }
     }
 }
 
-impl<P, L, O> EventManager for InterfacedEventManager<P, L, O>
+impl<P, L, O, E> EventManager for InterfacedEventManager<P, L, O, E>
 where
     P: EventManager,
-    L: ListenerAdapter<P::Output, O> + 'static,
+    L: ListenerAdapter<P::Output, O, E> + 'static,
     O: Any + Send,
+    E: ?Sized + Sealed,
 {
     type Output = O;
 

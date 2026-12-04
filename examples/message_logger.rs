@@ -17,12 +17,15 @@
 use bytes::BytesMut;
 use libev::DefaultSocketManagerBuilder;
 use libev::entities::channel::middleman::BufferedChannel;
-use libev::hooks::ListenerAdapter;
+use libev::hooks::{EventListener, ListenerAdapter};
 use std::{env, io};
 
 // Every channel uses its own clone of the listener, so it has to implement Clone
 #[derive(Clone)]
 struct MessageLoggerExample;
+
+// This listener has no user defined events, so the default methods pass them all on
+impl EventListener<BytesMut, BytesMut> for MessageLoggerExample {}
 
 impl ListenerAdapter<BytesMut, BytesMut> for MessageLoggerExample {
     // This overrides the method called on_message_received in the ListenerAdapter trait

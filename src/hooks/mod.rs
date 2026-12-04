@@ -21,5 +21,7 @@
 //!
 //! [`BufferedChannel`]: crate::entities::channel::middleman::BufferedChannel
 //! [`GenericEvent`]: crate::events::GenericEvent
+mod event_listener;
+pub use event_listener::EventListener;
 mod listener_adapter;
 pub use listener_adapter::ListenerAdapter;

@@ -25,7 +25,7 @@ pub struct MessageReceivedEvent<T> {
 }
 
 impl<T> MessageReceivedEvent<T> {
-    pub const IDENTIFIER: usize = 1 << 1;
+    pub(crate) const IDENTIFIER: usize = 1 << 1;
 
     pub(crate) fn new(message: T) -> Self {
         Self { message }

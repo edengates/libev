@@ -30,4 +30,5 @@ mod event;
 pub(crate) use event::Event;
 mod generic_event;
 pub use generic_event::GenericEvent;
+pub(crate) use generic_event::Sealed;
 pub mod message;

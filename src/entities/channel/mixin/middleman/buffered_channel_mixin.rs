@@ -99,7 +99,7 @@ impl BufferedChannelMixin {
         if let Some(top) = self.top.take() {
             self.socket_manager.channel_cache().add(self.thread_channel.id(), top);
         }
-        self.handle_event(manager, Box::new(ChannelReadyEvent));
+        self.handle_event(manager, ChannelReadyEvent);
         if let Some(timeout) = self.socket_manager.afk_timeout() {
             manager.setup_keep_alive(timeout);
         }
@@ -109,7 +109,7 @@ impl BufferedChannelMixin {
         if self.socket_manager.afk_timeout().is_some() {
             self.heartbeat_start_time.set(Instant::now());
         }
-        self.handle_event(manager, Box::new(MessageReceivedEvent::new(message)));
+        self.handle_event(manager, MessageReceivedEvent::new(message));
     }
 
     pub(crate) fn handle_response(&self, size: usize) {
@@ -123,7 +123,7 @@ impl BufferedChannelMixin {
 
     pub(crate) fn execute(self: &Rc<Self>, manager: &mut ScheduledExecutorService) {
         while self.buffer.borrow_mut().take_slowmode_change() {
-            self.handle_event(manager, Box::new(ChannelUpdateSlowmodeEvent));
+            self.handle_event(manager, ChannelUpdateSlowmodeEvent);
         }
     }
 
@@ -134,7 +134,7 @@ impl BufferedChannelMixin {
         let elapsed = self.heartbeat_start_time.get().elapsed();
         if elapsed >= timeout {
             self.heartbeat_start_time.set(Instant::now());
-            self.handle_event(manager, Box::new(ChannelTimeoutEvent));
+            self.handle_event(manager, ChannelTimeoutEvent);
             manager.setup_keep_alive(timeout);
         } else {
             manager.setup_keep_alive(timeout - elapsed);
@@ -148,14 +148,14 @@ impl BufferedChannelMixin {
         manager.remove_channel(self.thread_channel.id());
         self.socket_manager.channel_cache().remove(self.thread_channel.id());
         self.buffer.borrow_mut().close();
-        self.handle_event(manager, Box::new(ChannelDisconnectEvent));
+        self.handle_event(manager, ChannelDisconnectEvent);
         if self.is_connected() {
             manager.deadline(self.socket_manager.timeout());
         }
     }
 
-    fn handle_event(self: &Rc<Self>, manager: &mut ScheduledExecutorService, event: Box<dyn Event>) {
-        self.events.borrow_mut().push_back(event);
+    fn handle_event<E: Event>(self: &Rc<Self>, manager: &mut ScheduledExecutorService, event: E) {
+        self.events.borrow_mut().push_back((event.identifier(), Box::new(event)));
         self.wake(manager);
     }
 

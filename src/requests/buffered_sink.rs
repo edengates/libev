@@ -63,14 +63,14 @@ pub trait Sink<T> {
 
     /// Request to pass a user defined event towards the socket, in the same order as the messages.
     ///
-    /// The previous listener gets it in [`ListenerAdapter::handle_event`]. The socket itself ignores it, which is also
+    /// The previous listener gets it in [`EventListener::handle_event`]. The socket itself ignores it, which is also
     /// what this method does by default.
     ///
     /// # Errors
     ///
     /// Returns [`NotConnected`] if the channel has been closed.
     ///
-    /// [`ListenerAdapter::handle_event`]: crate::hooks::ListenerAdapter::handle_event
+    /// [`EventListener::handle_event`]: crate::hooks::EventListener::handle_event
     /// [`NotConnected`]: io::ErrorKind::NotConnected
     fn send_event(&self, _event: Box<dyn GenericEvent>) -> io::Result<()> {
         Ok(())

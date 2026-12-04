@@ -22,7 +22,7 @@ use crate::events::{Event, GenericEvent};
 pub struct ChannelTimeoutEvent;
 
 impl ChannelTimeoutEvent {
-    pub const IDENTIFIER: usize = 1 << 3;
+    pub(crate) const IDENTIFIER: usize = 1 << 3;
 }
 
 impl GenericEvent for ChannelTimeoutEvent {}

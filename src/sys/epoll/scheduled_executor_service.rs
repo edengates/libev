@@ -66,7 +66,7 @@ mod tests {
     use crate::handle::SocketHandler;
     use crate::DefaultSocketManagerBuilder;
     use crate::entities::channel::middleman::BufferedChannel;
-    use crate::hooks::ListenerAdapter;
+    use crate::hooks::{EventListener, ListenerAdapter};
     use bytes::BytesMut;
     use crate::utils::concurrent::{CompletableFuture, Outcome, ScheduledThreadPoolExecutor};
     use crate::handle::socket;
@@ -80,6 +80,8 @@ mod tests {
 
     #[derive(Clone)]
     struct GenericEventAdapter;
+
+    impl EventListener<BytesMut, BytesMut> for GenericEventAdapter {}
 
     impl ListenerAdapter<BytesMut, BytesMut> for GenericEventAdapter {
         async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {

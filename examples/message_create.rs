@@ -17,7 +17,7 @@
 use bytes::BytesMut;
 use libev::DefaultSocketManagerBuilder;
 use libev::entities::channel::middleman::BufferedChannel;
-use libev::hooks::ListenerAdapter;
+use libev::hooks::{EventListener, ListenerAdapter};
 use libev::requests::sockactions::SocketAction;
 use std::{env, io};
 
@@ -26,6 +26,9 @@ use std::{env, io};
 struct MessageCreateExample {
     content: String,
 }
+
+// This listener has no user defined events, so the default methods pass them all on
+impl EventListener<BytesMut, BytesMut> for MessageCreateExample {}
 
 impl ListenerAdapter<BytesMut, BytesMut> for MessageCreateExample {
     // This overrides the method called on_ready in the ListenerAdapter trait
