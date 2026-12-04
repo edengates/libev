@@ -20,7 +20,7 @@ use crate::events::{Event, GenericEvent};
 pub struct ChannelDisconnectEvent;
 
 impl ChannelDisconnectEvent {
-    pub const IDENTIFIER: usize = 1 << 4;
+    pub(crate) const IDENTIFIER: usize = 1 << 4;
 }
 
 impl GenericEvent for ChannelDisconnectEvent {}

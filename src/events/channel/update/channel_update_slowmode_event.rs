@@ -25,7 +25,7 @@ use crate::events::{Event, GenericEvent};
 pub struct ChannelUpdateSlowmodeEvent;
 
 impl ChannelUpdateSlowmodeEvent {
-    pub const IDENTIFIER: usize = 1 << 2;
+    pub(crate) const IDENTIFIER: usize = 1 << 2;
 }
 
 impl GenericEvent for ChannelUpdateSlowmodeEvent {}

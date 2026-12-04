@@ -56,6 +56,9 @@ Starting your server and attaching an event listener:
 #[derive(Clone)]
 struct MessageLoggerExample;
 
+// This listener has no user defined events, so the default methods pass them all on
+impl EventListener<BytesMut, BytesMut> for MessageLoggerExample {}
+
 impl ListenerAdapter<BytesMut, BytesMut> for MessageLoggerExample {
     // Gets called for every message received from the socket
     async fn on_message_received(&mut self, _channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
@@ -101,6 +104,9 @@ Connecting your client and sending a message once the connection is ready:
 // Every channel uses its own clone of the listener, so it has to implement Clone
 #[derive(Clone)]
 struct MessageCreateExample;
+
+// This listener has no user defined events, so the default methods pass them all on
+impl EventListener<BytesMut, BytesMut> for MessageCreateExample {}
 
 impl ListenerAdapter<BytesMut, BytesMut> for MessageCreateExample {
     // Gets called once the connection to the address is established
@@ -198,6 +204,53 @@ This could then be used in code:
 
 ```rust
 greet(channel, target).queue(|result| println!("{result}"), |_| ())?;
+```
+
+## Using Events
+
+Your listeners have to implement the `EventListener` trait, which handles any `GenericEvent` fired by the previous
+listener in `on_generic_event`. For convenience, we also included the `ListenerAdapter` trait, which comes with a wide
+set of predefined functions targeted at specific event-types.
+
+Any type that implements `GenericEvent` can be fired with `on_generic_event(...)`:
+
+```rust
+struct CustomEvent;
+
+impl GenericEvent for CustomEvent {}
+
+channel.on_generic_event(Box::new(CustomEvent));
+```
+
+Examples
+
+Using `EventListener`, which receives every `GenericEvent`:
+
+```rust
+impl EventListener<BytesMut, BytesMut> for MessageLoggerExample {
+    async fn on_generic_event(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, event: Box<dyn GenericEvent>) -> io::Result<()> {
+        if event.is::<CustomEvent>() {
+            println!("[event] CustomEvent");
+        }
+        channel.on_generic_event(event);
+        Ok(())
+    }
+}
+```
+
+Using `EventListener` with a specific event-type, every other event is passed on to the next listener:
+
+```rust
+impl EventListener<BytesMut, BytesMut, CustomEvent> for MessageLoggerExample {
+    async fn on_generic_event(&mut self, _channel: &mut BufferedChannel<BytesMut, BytesMut>, _event: Box<CustomEvent>) -> io::Result<()> {
+        println!("[event] CustomEvent");
+        Ok(())
+    }
+}
+
+impl ListenerAdapter<BytesMut, BytesMut, CustomEvent> for MessageLoggerExample {
+    // ...
+}
 ```
 
 ## Contributing to libev

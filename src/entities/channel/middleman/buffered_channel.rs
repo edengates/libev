@@ -27,12 +27,11 @@ use crate::utils::Buffer;
 use crate::utils::EventQueue;
 use std::any::Any;
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::io;
 use std::marker::PhantomData;
 use std::net::SocketAddr;
 use std::rc::Rc;
-use std::sync::{Arc, RwLock};
+use typedmap::TypedDashMap;
 
 /// Represents a channel that can have messages sent to it.
 ///
@@ -103,13 +102,13 @@ impl<N, P> BufferedChannel<N, P> {
     }
 
     /// The data mappings to use in [`SocketManager`], shared by all of its channels.
-    pub fn context_map(&self) -> &RwLock<HashMap<String, Arc<dyn Any + Send + Sync>>> {
+    pub fn context_map(&self) -> &TypedDashMap {
         self.socket_manager.context_map()
     }
 
     /// Fires a [`ChannelReadyEvent`].
     pub fn on_ready(&mut self) {
-        self.handle(Box::new(ChannelReadyEvent));
+        self.handle(ChannelReadyEvent);
     }
 
     /// Passes a received message on as a [`MessageReceivedEvent`].
@@ -117,35 +116,33 @@ impl<N, P> BufferedChannel<N, P> {
     where
         N: Any + Send,
     {
-        self.handle(Box::new(MessageReceivedEvent::new(message)));
+        self.handle(MessageReceivedEvent::new(message));
     }
 
     /// Tells the next listener that the peer has gone, with a [`ChannelDisconnectEvent`].
     pub fn on_channel_disconnect(&mut self) {
-        self.handle(Box::new(ChannelDisconnectEvent));
+        self.handle(ChannelDisconnectEvent);
     }
 
     /// Fires a [`ChannelUpdateSlowmodeEvent`] when [`is_locked`](Self::is_locked) has changed.
     pub fn on_channel_update_slowmode(&mut self) {
-        self.handle(Box::new(
-            ChannelUpdateSlowmodeEvent,
-        ));
+        self.handle(ChannelUpdateSlowmodeEvent);
     }
 
     /// Fires a [`ChannelTimeoutEvent`] once the [AFK timeout] is reached.
     ///
     /// [AFK timeout]: crate::DefaultSocketManagerBuilder::set_afk_timeout
     pub fn on_channel_timeout(&mut self) {
-        self.handle(Box::new(ChannelTimeoutEvent));
+        self.handle(ChannelTimeoutEvent);
     }
 
     /// Fires a user defined event.
     pub fn on_generic_event(&mut self, event: Box<dyn GenericEvent>) {
-        self.handle(Box::new(event));
+        self.next.borrow_mut().push_back((0, event));
     }
 
-    fn handle(&mut self, event: Box<dyn Event>) {
-        self.next.borrow_mut().push_back(event);
+    fn handle<E: Event>(&mut self, event: E) {
+        self.next.borrow_mut().push_back((event.identifier(), Box::new(event)));
     }
 
     /// Request to write a message via this channel.
@@ -173,14 +170,14 @@ impl<N, P> BufferedChannel<N, P> {
 
     /// Request to pass a user defined event towards the socket, in the same order as the messages written.
     ///
-    /// The previous listeners get it in [`ListenerAdapter::handle_event`], so a listener can tell a listener before it
+    /// The previous listeners get it in [`EventListener::handle_event`], so a listener can tell a listener before it
     /// to change its behavior. The socket ignores it.
     ///
     /// # Errors
     ///
     /// Returns [`NotConnected`] if the channel has been closed.
     ///
-    /// [`ListenerAdapter::handle_event`]: crate::hooks::ListenerAdapter::handle_event
+    /// [`EventListener::handle_event`]: crate::hooks::EventListener::handle_event
     /// [`NotConnected`]: io::ErrorKind::NotConnected
     pub fn send_event(&mut self, event: Box<dyn GenericEvent>) -> io::Result<()> {
         Sink::send_event(self, event)
@@ -284,7 +281,7 @@ impl<N, P> Sink<P> for BufferedChannel<N, P> {
 mod tests {
     use super::*;
     use crate::DefaultSocketManagerBuilder;
-    use crate::hooks::ListenerAdapter;
+    use crate::hooks::{EventListener, ListenerAdapter};
     use crate::requests::BufferedSink;
     use crate::requests::sockactions::SocketAction;
     use crate::utils::EventManager;
@@ -292,6 +289,8 @@ mod tests {
     use bytes::BytesMut;
 
     struct GenericEventAdapter;
+
+    impl EventListener<BytesMut, BytesMut> for GenericEventAdapter {}
 
     impl ListenerAdapter<BytesMut, BytesMut> for GenericEventAdapter {
         async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {

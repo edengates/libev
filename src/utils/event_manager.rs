@@ -17,7 +17,7 @@
 use crate::SocketManager;
 use crate::entities::channel::concrete::ThreadChannel;
 use crate::entities::channel::mixin::middleman::BufferedChannelMixin;
-use crate::events::Event;
+use crate::events::GenericEvent;
 use crate::requests::Sink;
 use crate::utils::Buffer;
 use bytes::BytesMut;
@@ -29,7 +29,7 @@ use std::io;
 use std::rc::Rc;
 use std::sync::Arc;
 
-pub type EventQueue = Rc<RefCell<VecDeque<Box<dyn Event>>>>;
+pub type EventQueue = Rc<RefCell<VecDeque<(usize, Box<dyn GenericEvent>)>>>;
 
 pub type EventManagerProvider = Arc<
     dyn Fn(&SocketManager, &Rc<RefCell<Buffer>>, &ThreadChannel<BytesMut, BytesMut>, &EventQueue) -> Rc<dyn EventManagerProxy>
