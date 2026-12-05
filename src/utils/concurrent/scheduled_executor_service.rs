@@ -35,9 +35,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::task::Waker;
 use std::time::{Duration, Instant, SystemTime};
 
+/// A task to run on the thread of a [`ScheduledExecutorService`].
 pub type Task = Box<dyn FnOnce(&mut ScheduledExecutorService) + Send>;
 
+/// The id that wakes up a [`ScheduledExecutorService`] to run its queued tasks.
 pub const DISPATCH: usize = 0;
+/// The id that wakes up a [`ScheduledExecutorService`] to shut it down.
 pub const SHUTDOWN: usize = 1;
 
 static WORKERS: AtomicU64 = AtomicU64::new(0);

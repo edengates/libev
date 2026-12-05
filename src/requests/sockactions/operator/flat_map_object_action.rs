@@ -18,6 +18,10 @@ use crate::requests::sockactions::SocketAction;
 use std::io;
 use std::marker::PhantomData;
 
+/// A [`SocketAction`] that chains another action on the result of an action.
+///
+/// This `struct` is created by the [`flat_map`](SocketAction::flat_map) method on [`SocketAction`]. See its
+/// documentation for more.
 #[must_use]
 pub struct FlatMapObjectAction<A, M, I> {
     action: A,

@@ -20,6 +20,10 @@ use std::cell::Cell;
 use std::io;
 use std::rc::Rc;
 
+/// A [`SocketAction`] that supplies a fallback value when another action fails.
+///
+/// This `struct` is created by the [`on_error_map`](SocketAction::on_error_map) method on [`SocketAction`]. See its
+/// documentation for more.
 #[must_use]
 pub struct MapErrorObjectAction<A, M> {
     action: A,

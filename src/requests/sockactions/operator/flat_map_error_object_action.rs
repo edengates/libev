@@ -17,6 +17,10 @@
 use crate::requests::sockactions::SocketAction;
 use std::io;
 
+/// A [`SocketAction`] that supplies a fallback action when another action fails.
+///
+/// This `struct` is created by the [`on_error_flat_map`](SocketAction::on_error_flat_map) method on
+/// [`SocketAction`]. See its documentation for more.
 #[must_use]
 pub struct FlatMapErrorObjectAction<A, M> {
     action: A,

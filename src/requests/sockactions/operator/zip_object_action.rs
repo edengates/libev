@@ -20,6 +20,10 @@ use std::cell::{Cell, RefCell};
 use std::io;
 use std::rc::Rc;
 
+/// A [`SocketAction`] that accumulates the results of several actions into a [`Vec`].
+///
+/// This `struct` is created by the [`zip`](SocketAction::zip) method on [`SocketAction`]. See its documentation for
+/// more.
 #[must_use]
 pub struct ZipObjectAction<A, I> {
     action: A,
