@@ -23,6 +23,7 @@ use windows_sys::Win32::System::IO::{
     PostQueuedCompletionStatus,
 };
 
+/// Waits for the completed operations of sockets, with an I/O completion port.
 pub struct CompletionService {
     handle: OwnedHandle,
 }

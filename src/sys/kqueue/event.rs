@@ -14,8 +14,10 @@
  * limitations under the License.
  */
 
+//! The events of sockets reported by kqueue.
 use rustix::event::kqueue::{EventFilter, EventFlags};
 
+/// The state of a socket reported by kqueue.
 pub struct Event {
     filter: EventFilter,
     flags: EventFlags,

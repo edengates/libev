@@ -14,6 +14,11 @@
  * limitations under the License.
  */
 
+//! The actions returned by the operators of [`SocketAction`], such as [`map`] and [`flat_map`].
+//!
+//! [`SocketAction`]: crate::requests::sockactions::SocketAction
+//! [`map`]: crate::requests::sockactions::SocketAction::map
+//! [`flat_map`]: crate::requests::sockactions::SocketAction::flat_map
 use std::cell::Cell;
 use std::io;
 use std::rc::Rc;

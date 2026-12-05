@@ -78,12 +78,15 @@ mod linux {
     use std::sync::Arc;
     use uring::BufferRing;
 
+    /// The completed operations of io_uring and the events of sockets reported by epoll.
     pub mod event {
         use super::super::{epoll, uring};
 
         /// A completed operation of io_uring, or the state of a socket reported by epoll.
         pub enum Event {
+            /// The state of a socket reported by epoll.
             Epoll(epoll::event::Event),
+            /// A completed operation of io_uring.
             IoUring(uring::event::Event),
         }
 
@@ -100,9 +103,12 @@ mod linux {
         }
     }
 
+    /// Waits for the completed operations of sockets with io_uring, or for the events of sockets with epoll.
     #[allow(clippy::large_enum_variant)]
     pub enum CompletionService {
+        /// Waits for the events of sockets with epoll.
         Epoll(epoll::CompletionService),
+        /// Waits for the completed operations of sockets with io_uring.
         IoUring(uring::CompletionService),
     }
 
@@ -142,6 +148,8 @@ mod linux {
         }
     }
 
+    /// The buffers of a [`ScheduledExecutorService`] for the completed operations and events it receives, and for the
+    /// operations that are still pending.
     pub struct EventArray {
         pub(in crate::handle) entries: Vec<poll::Event>,
         pub(in crate::handle) response_total: usize,

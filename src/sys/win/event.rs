@@ -14,6 +14,7 @@
  * limitations under the License.
  */
 
+//! The completed operations of sockets reported by the I/O completion port.
 use crate::handle::{Completion, Request};
 use bytes::{Buf, BufMut, BytesMut};
 use std::any::Any;

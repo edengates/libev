@@ -36,6 +36,8 @@ use windows_sys::core::GUID;
 
 const ADDRESS_LENGTH: usize = size_of::<SOCKADDR_STORAGE>() + 16;
 
+/// The buffers of a [`ScheduledExecutorService`] for the completed operations it receives, and for the operations
+/// that are still pending.
 pub struct EventArray {
     pub(crate) entries: Vec<OVERLAPPED_ENTRY>,
     pub(crate) requests: FxHashMap<usize, Box<dyn Request>>,

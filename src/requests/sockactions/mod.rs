@@ -14,6 +14,8 @@
  * limitations under the License.
  */
 
+//! The [`SocketAction`] trait and its extensions that can be used to operate on a specific case before executing the
+//! request.
 mod socket_action;
 pub use socket_action::SocketAction;
 pub mod operator;

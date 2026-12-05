@@ -22,6 +22,7 @@ use std::io;
 use std::mem;
 use std::os::fd::{AsRawFd, RawFd};
 
+/// The buffer of a [`ScheduledExecutorService`] for the events it receives.
 pub struct EventArray {
     pub(in crate::handle) entries: Vec<kqueue::Event>,
 }

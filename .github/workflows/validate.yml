@@ -35,6 +35,8 @@ jobs:
           targets: ${{ matrix.target }}
       - name: Run clippy
         run: cargo clippy --all-targets --target ${{ matrix.target }} -- -D warnings
+      - name: Check documentation
+        run: cargo clippy --lib --target ${{ matrix.target }} -- -D missing_docs
 
   test:
     strategy:

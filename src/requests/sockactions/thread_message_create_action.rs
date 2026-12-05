@@ -19,6 +19,9 @@ use crate::requests::sockactions::SocketAction;
 use std::future::{self, IntoFuture, Ready};
 use std::io;
 
+/// Specialized [`SocketAction`] used for sending messages to [`ThreadChannel`]s from any thread.
+///
+/// This `struct` is created by [`ThreadChannel::send_message`]. See its documentation for more.
 #[must_use]
 pub struct ThreadMessageCreateAction<'a, N, P> {
     channel: &'a ThreadChannel<N, P>,

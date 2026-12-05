@@ -20,6 +20,9 @@ use crate::requests::sockactions::SocketAction;
 use std::future::{self, IntoFuture, Ready};
 use std::io;
 
+/// Specialized [`SocketAction`] used for sending messages to [`BufferedChannel`]s.
+///
+/// This `struct` is created by [`BufferedChannel::send_message`]. See its documentation for more.
 #[must_use]
 pub struct MessageCreateAction<'a, N, P> {
     channel: &'a mut BufferedChannel<N, P>,

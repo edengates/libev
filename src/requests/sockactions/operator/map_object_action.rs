@@ -18,6 +18,10 @@ use crate::requests::sockactions::SocketAction;
 use std::io;
 use std::marker::PhantomData;
 
+/// A [`SocketAction`] that maps the result of another action with a function.
+///
+/// This `struct` is created by the [`map`](SocketAction::map) method on [`SocketAction`]. See its documentation for
+/// more.
 #[must_use]
 pub struct MapObjectAction<A, M, I> {
     action: A,

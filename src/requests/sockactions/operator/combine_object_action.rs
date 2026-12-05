@@ -21,6 +21,10 @@ use std::io;
 use std::marker::PhantomData;
 use std::rc::Rc;
 
+/// A [`SocketAction`] that combines two actions.
+///
+/// This `struct` is created by the [`and`](SocketAction::and) method on [`SocketAction`]. See its documentation for
+/// more.
 #[must_use]
 pub struct CombineObjectAction<A, B, I, U> {
     action: A,

@@ -22,6 +22,7 @@ use std::os::fd::{AsRawFd, OwnedFd, RawFd};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
+/// Waits for the events of sockets, with kqueue.
 pub struct CompletionService {
     kqueue_fd: OwnedFd,
     is_shutdown: AtomicBool,
