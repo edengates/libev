@@ -17,14 +17,13 @@
 use crate::SocketManager;
 use crate::entities::channel::concrete::ThreadChannel;
 use crate::entities::channel::middleman::BufferedChannel;
-use crate::events::message::MessageReceivedEvent;
 use crate::events::channel::update::ChannelUpdateSlowmodeEvent;
 use crate::events::channel::{ChannelDisconnectEvent, ChannelReadyEvent, ChannelTimeoutEvent};
-use crate::events::{GenericEvent, Sealed};
+use crate::events::Sealed;
 use crate::hooks::ListenerAdapter;
 use crate::requests::{Command, CommandQueue, Parent};
 use crate::utils::Buffer;
-use crate::utils::{EventManager, EventQueue};
+use crate::utils::{EventManager, EventQueue, Payload};
 use bytes::BytesMut;
 use std::any::Any;
 use std::cell::RefCell;
@@ -37,7 +36,7 @@ pub struct InterfacedEventManager<P: EventManager, L, O, E: ?Sized> {
     lower: P,
     listener: L,
     channel: BufferedChannel<O, P::Output>,
-    events: EventQueue,
+    events: EventQueue<O>,
     outbound: Rc<RefCell<CommandQueue<O>>>,
     marker: PhantomData<fn(Box<E>)>,
 }
@@ -76,15 +75,15 @@ where
     O: Any + Send,
     E: ?Sized + Sealed,
 {
-    async fn handle_event(&mut self, (identifier, event): (usize, Box<dyn GenericEvent>)) -> io::Result<()> {
+    async fn handle_event(&mut self, payload: Payload<P::Output>) -> io::Result<()> {
+        let (identifier, event) = match payload {
+            Payload::Message(event) => {
+                return self.listener.on_message_received(&mut self.channel, event.message()).await;
+            }
+            Payload::Event(identifier, event) => (identifier, event),
+        };
         match identifier {
             ChannelReadyEvent::IDENTIFIER => self.listener.on_ready(&mut self.channel).await,
-            MessageReceivedEvent::<P::Output>::IDENTIFIER => {
-                let event = (event as Box<dyn Any>)
-                    .downcast::<MessageReceivedEvent<P::Output>>()
-                    .map_err(|_| io::ErrorKind::InvalidInput)?;
-                self.listener.on_message_received(&mut self.channel, event.message()).await
-            }
             ChannelDisconnectEvent::IDENTIFIER => self.listener.on_channel_disconnect(&mut self.channel).await,
             ChannelUpdateSlowmodeEvent::IDENTIFIER => self.listener.on_channel_update_slowmode(&mut self.channel).await,
             ChannelTimeoutEvent::IDENTIFIER => self.listener.on_channel_timeout(&mut self.channel).await,
@@ -128,7 +127,7 @@ where
 {
     type Output = O;
 
-    fn events(&self) -> &EventQueue {
+    fn events(&self) -> &EventQueue<O> {
         &self.events
     }
 

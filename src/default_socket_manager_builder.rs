@@ -33,7 +33,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 type PipelineFactory<P> =
-    Arc<dyn Fn(&SocketManager, &Rc<RefCell<Buffer>>, &ThreadChannel<BytesMut, BytesMut>, &EventQueue) -> P + Send + Sync>;
+    Arc<dyn Fn(&SocketManager, &Rc<RefCell<Buffer>>, &ThreadChannel<BytesMut, BytesMut>, &EventQueue<BytesMut>) -> P + Send + Sync>;
 
 /// Used to create new instances of [`SocketManager`].
 pub struct DefaultSocketManagerBuilder<P = Rc<BufferedSink>> {

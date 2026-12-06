@@ -18,6 +18,7 @@ use crate::SocketManager;
 use crate::entities::channel::concrete::ThreadChannel;
 use crate::entities::channel::mixin::middleman::BufferedChannelMixin;
 use crate::events::GenericEvent;
+use crate::events::message::MessageReceivedEvent;
 use crate::requests::Parent;
 use crate::utils::Buffer;
 use bytes::BytesMut;
@@ -29,10 +30,15 @@ use std::io;
 use std::rc::Rc;
 use std::sync::Arc;
 
-pub type EventQueue = Rc<RefCell<VecDeque<(usize, Box<dyn GenericEvent>)>>>;
+pub enum Payload<T> {
+    Message(MessageReceivedEvent<T>),
+    Event(usize, Box<dyn GenericEvent>),
+}
+
+pub type EventQueue<T> = Rc<RefCell<VecDeque<Payload<T>>>>;
 
 pub type EventManagerProvider = Arc<
-    dyn Fn(&SocketManager, &Rc<RefCell<Buffer>>, &ThreadChannel<BytesMut, BytesMut>, &EventQueue) -> Rc<dyn EventManagerProxy>
+    dyn Fn(&SocketManager, &Rc<RefCell<Buffer>>, &ThreadChannel<BytesMut, BytesMut>, &EventQueue<BytesMut>) -> Rc<dyn EventManagerProxy>
         + Send
         + Sync,
 >;
@@ -42,7 +48,7 @@ pub type EventManagerProvider = Arc<
 pub trait EventManager: 'static {
     type Output: Any + Send;
 
-    fn events(&self) -> &EventQueue;
+    fn events(&self) -> &EventQueue<Self::Output>;
 
     fn channel(&self) -> Parent<Self::Output>;
 

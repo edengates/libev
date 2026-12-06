@@ -24,7 +24,7 @@ use crate::events::channel::{ChannelDisconnectEvent, ChannelReadyEvent, ChannelT
 use crate::events::message::MessageReceivedEvent;
 use crate::utils::Buffer;
 use crate::utils::concurrent::ScheduledExecutorService;
-use crate::utils::{EventManagerProxy, EventQueue};
+use crate::utils::{EventManagerProxy, EventQueue, Payload};
 use bytes::BytesMut;
 use std::any::Any;
 use std::cell::{Cell, RefCell};
@@ -37,7 +37,7 @@ pub struct BufferedChannelMixin {
     socket_manager: SocketManager,
     buffer: Rc<RefCell<Buffer>>,
     thread_channel: ThreadChannel<BytesMut, BytesMut>,
-    events: EventQueue,
+    events: EventQueue<BytesMut>,
     channels: RefCell<Vec<Box<dyn Any>>>,
     top: Cell<Option<Box<dyn Any + Send + Sync>>>,
     proxy: Rc<dyn EventManagerProxy>,
@@ -109,7 +109,8 @@ impl BufferedChannelMixin {
         if self.socket_manager.afk_timeout().is_some() {
             self.heartbeat_start_time.set(Instant::now());
         }
-        self.handle_event(manager, MessageReceivedEvent::new(message));
+        self.events.borrow_mut().push_back(Payload::Message(MessageReceivedEvent::new(message)));
+        self.wake(manager);
     }
 
     pub(crate) fn handle_response(&self, size: usize) {
@@ -155,7 +156,7 @@ impl BufferedChannelMixin {
     }
 
     fn handle_event<E: Event>(self: &Rc<Self>, manager: &mut ScheduledExecutorService, event: E) {
-        self.events.borrow_mut().push_back((event.identifier(), Box::new(event)));
+        self.events.borrow_mut().push_back(Payload::Event(event.identifier(), Box::new(event)));
         self.wake(manager);
     }
 
