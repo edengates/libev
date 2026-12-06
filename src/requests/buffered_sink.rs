@@ -33,7 +33,7 @@ pub struct BufferedSink {
     socket_manager: SocketManager,
     buffer: Rc<RefCell<Buffer>>,
     thread_channel: ThreadChannel<BytesMut, BytesMut>,
-    events: EventQueue,
+    events: EventQueue<BytesMut>,
     parent: Parent<BytesMut>,
 }
 
@@ -42,7 +42,7 @@ impl BufferedSink {
         socket_manager: &SocketManager,
         buffer: &Rc<RefCell<Buffer>>,
         thread_channel: &ThreadChannel<BytesMut, BytesMut>,
-        events: &EventQueue,
+        events: &EventQueue<BytesMut>,
     ) -> Rc<Self> {
         let socket = SocketSink {
             socket_manager: socket_manager.clone(),
@@ -110,7 +110,7 @@ impl Sink<Command<BytesMut>> for SocketSink {
 impl EventManager for Rc<BufferedSink> {
     type Output = BytesMut;
 
-    fn events(&self) -> &EventQueue {
+    fn events(&self) -> &EventQueue<BytesMut> {
         &self.events
     }
 

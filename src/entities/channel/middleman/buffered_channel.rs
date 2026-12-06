@@ -24,7 +24,7 @@ use crate::events::{Event, GenericEvent};
 use crate::requests::sockactions::MessageCreateAction;
 use crate::requests::{Command, Parent, WriteCompletion, send};
 use crate::utils::Buffer;
-use crate::utils::EventQueue;
+use crate::utils::{EventQueue, Payload};
 use futures_sink::Sink;
 use std::any::Any;
 use std::cell::RefCell;
@@ -48,7 +48,7 @@ pub struct BufferedChannel<N, P> {
     socket_manager: SocketManager,
     buffer: Rc<RefCell<Buffer>>,
     thread_channel: ThreadChannel<N, P>,
-    next: EventQueue,
+    next: EventQueue<N>,
     parent: Parent<P>,
     marker: PhantomData<N>,
 }
@@ -71,7 +71,7 @@ impl<N, P> BufferedChannel<N, P> {
         socket_manager: SocketManager,
         buffer: Rc<RefCell<Buffer>>,
         thread_channel: ThreadChannel<N, P>,
-        next: EventQueue,
+        next: EventQueue<N>,
         parent: Parent<P>,
     ) -> Self {
         Self {
@@ -119,7 +119,7 @@ impl<N, P> BufferedChannel<N, P> {
     where
         N: Any + Send,
     {
-        self.handle(MessageReceivedEvent::new(message));
+        self.next.borrow_mut().push_back(Payload::Message(MessageReceivedEvent::new(message)));
     }
 
     /// Handles a new [`ChannelDisconnectEvent`] with the next listener.
@@ -142,11 +142,11 @@ impl<N, P> BufferedChannel<N, P> {
 
     /// Handles the provided user defined [`GenericEvent`] with the next listener.
     pub fn on_generic_event(&mut self, event: Box<dyn GenericEvent>) {
-        self.next.borrow_mut().push_back((0, event));
+        self.next.borrow_mut().push_back(Payload::Event(0, event));
     }
 
     fn handle<E: Event>(&mut self, event: E) {
-        self.next.borrow_mut().push_back((event.identifier(), Box::new(event)));
+        self.next.borrow_mut().push_back(Payload::Event(event.identifier(), Box::new(event)));
     }
 
     /// Request to write a message via this channel.
