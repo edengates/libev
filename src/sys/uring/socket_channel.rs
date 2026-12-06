@@ -119,6 +119,9 @@ impl SocketChannelMixin for SocketChannel {
     }
 
     fn do_write(&mut self, manager: &mut ScheduledExecutorService, messages: Vec<BytesMut>) -> io::Result<()> {
+        if let Some(packet) = manager.array.messages.pop() {
+            self.state.channel.buffer().borrow_mut().reuse(packet);
+        }
         manager.write(&self.state.socket, messages)
     }
 
