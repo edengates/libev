@@ -61,6 +61,20 @@ impl Event {
         })
     }
 
+    pub(crate) fn recycle(event: Option<Box<Self>>, buffers: Vec<BytesMut>) -> Box<Self> {
+        let Some(mut event) = event else {
+            return Self::wrap(buffers);
+        };
+        event.buffers = buffers;
+        event.length = 0;
+        event.socket = None;
+        event
+    }
+
+    pub(crate) fn take_buffers(&mut self) -> Vec<BytesMut> {
+        mem::take(&mut self.buffers)
+    }
+
     #[cfg(test)]
     pub(crate) fn buffer(&self) -> &BytesMut {
         &self.buffers[0]

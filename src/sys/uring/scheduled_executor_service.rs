@@ -99,12 +99,16 @@ fn complete(manager: &mut ScheduledExecutorService, res: i32, flags: u32, user_d
             manager.array.buffer_ring.as_mut().and_then(|buffer_ring| buffer_ring.use_buffer(bid, res as usize))
         }),
         opcode::Writev::CODE => {
-            if let Some((mut buffers, _)) = manager.array.writes.remove(&key) {
+            if let Some((mut buffers, mut iovecs)) = manager.array.writes.remove(&key) {
+                iovecs.clear();
+                manager.array.iovecs.push(iovecs);
                 buffer::advance(&mut buffers, res.max(0) as usize);
                 if res > 0 && !buffers.is_empty() {
                     manager.handle_event(key, |handle, manager| manager.write(&handle.socket(), buffers).is_ok());
                     return;
                 }
+                buffers.clear();
+                manager.array.messages.push(buffers);
             }
             None
         }
@@ -174,13 +178,16 @@ impl ScheduledExecutorService {
 
     pub(crate) fn write<S: AsRawFd>(&mut self, socket: &S, buffers: Vec<BytesMut>) -> io::Result<()> {
         let port = ring(&self.port)?;
-        let iovecs: Vec<IoSlice<'static>> = buffers
-            .iter()
-            .take(1024)
-            // SAFETY: The slices point into the heap of the buffers, which does not move with them. The buffers are
-            // kept in `writes` together with the slices, and are not changed or dropped until the write has completed.
-            .map(|buffer| IoSlice::new(unsafe { slice::from_raw_parts(buffer.as_ptr(), buffer.len()) }))
-            .collect();
+        let mut iovecs = self.array.iovecs.pop().unwrap_or_default();
+        iovecs.extend(
+            buffers
+                .iter()
+                .take(1024)
+                // SAFETY: The slices point into the heap of the buffers, which does not move with them. The buffers
+                // are kept in `writes` together with the slices, and are not changed or dropped until the write has
+                // completed.
+                .map(|buffer| IoSlice::new(unsafe { slice::from_raw_parts(buffer.as_ptr(), buffer.len()) })),
+        );
         let writev = opcode::Writev::new(types::Fd(socket.as_raw_fd()), iovecs.as_ptr().cast(), iovecs.len() as u32);
         port.enqueue_sqe(writev.build().user_data(user_data(self.socket_id, opcode::Writev::CODE)))?;
         self.array.writes.insert(self.socket_id, (buffers, iovecs));

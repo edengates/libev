@@ -106,18 +106,27 @@ impl SocketChannelMixin for SocketChannel {
                 socket::connected(&self.state.socket)?;
                 self.on_connected(manager)
             }
-            Event::READ => self.read(manager),
+            Event::READ => {
+                manager.array.events.push(content);
+                self.read(manager)
+            }
             Event::WRITE if content.advance() => Ok(manager.write(&self.state.socket, content).is_ok()),
-            Event::WRITE => self.handle_response(manager),
+            Event::WRITE => {
+                self.state.channel.buffer().borrow_mut().reuse(content.take_buffers());
+                manager.array.events.push(content);
+                self.handle_response(manager)
+            }
             _ => Ok(false),
         }
     }
 
     fn do_begin_read(&mut self, manager: &mut ScheduledExecutorService) -> io::Result<()> {
-        manager.read(&self.state.socket, Event::new(0))
+        let event = Event::recycle(manager.array.events.pop(), Vec::new());
+        manager.read(&self.state.socket, event)
     }
 
     fn do_write(&mut self, manager: &mut ScheduledExecutorService, messages: Vec<BytesMut>) -> io::Result<()> {
-        manager.write(&self.state.socket, Event::wrap(messages))
+        let event = Event::recycle(manager.array.events.pop(), messages);
+        manager.write(&self.state.socket, event)
     }
 }

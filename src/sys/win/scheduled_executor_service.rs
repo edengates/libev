@@ -41,6 +41,8 @@ const ADDRESS_LENGTH: usize = size_of::<SOCKADDR_STORAGE>() + 16;
 pub struct EventArray {
     pub(crate) entries: Vec<OVERLAPPED_ENTRY>,
     pub(crate) requests: FxHashMap<usize, Box<dyn Request>>,
+    #[allow(clippy::vec_box)]
+    pub(crate) events: Vec<Box<Event>>,
 }
 
 impl EventArray {
@@ -49,6 +51,7 @@ impl EventArray {
             // SAFETY: An all-zero `OVERLAPPED_ENTRY` is valid, it only has integers and pointers.
             entries: vec![unsafe { mem::zeroed() }; capacity.max(1)],
             requests: FxHashMap::default(),
+            events: Vec::new(),
         }
     }
 }
