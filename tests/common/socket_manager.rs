@@ -21,7 +21,7 @@ use libev::entities::channel::middleman::BufferedChannel;
 use libev::events::GenericEvent;
 use libev::hooks::{EventListener, ListenerAdapter};
 use libev::requests::sockactions::SocketAction;
-use libev::utils::concurrent::ScheduledThreadPoolExecutor;
+use libev::utils::concurrent::{self, CompletableFuture, ScheduledThreadPoolExecutor};
 use libev::{DefaultSocketManagerBuilder, SocketManager};
 use socket2::{Domain, Socket, Type};
 use std::io::{self, Read, Write};
@@ -833,6 +833,39 @@ impl ListenerAdapter<BytesMut, BytesMut> for DeadLockAdapter {
     }
 }
 
+#[derive(Clone)]
+struct EnqueueAdapter {
+    callback: Sender<bool>,
+}
+
+impl EventListener<BytesMut, BytesMut> for EnqueueAdapter {}
+
+impl ListenerAdapter<BytesMut, BytesMut> for EnqueueAdapter {
+    async fn on_ready(&mut self, _channel: &mut BufferedChannel<BytesMut, BytesMut>) -> io::Result<()> {
+        let callback = self.callback.clone();
+        let future = CompletableFuture::new();
+        let thread = thread::current().id();
+        concurrent::enqueue({
+            let future = future.clone();
+            async move {
+                future.await.ok();
+                callback.send(thread::current().id() == thread).ok();
+            }
+        })?;
+        thread::spawn(move || future.complete(()));
+        Ok(())
+    }
+
+    async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.on_message_received(message);
+        Ok(())
+    }
+
+    async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.write(message)
+    }
+}
+
 fn shard_manager(shards_total: usize) -> ScheduledThreadPoolExecutor {
     ScheduledThreadPoolExecutor::new(shards_total, 64).unwrap()
 }
@@ -1235,6 +1268,19 @@ fn thread_queue() {
     );
     let (data, _) = results.recv_timeout(Duration::from_secs(5)).unwrap();
     assert_eq!(data.unwrap_err().kind(), io::ErrorKind::NotConnected);
+}
+
+#[test]
+fn enqueue() {
+    let (sender, receiver) = mpsc::channel();
+    let server = DefaultSocketManagerBuilder::new()
+        .add_event_listener(EnqueueAdapter { callback: sender })
+        .build()
+        .unwrap();
+    let address = server.bind("127.0.0.1:0").unwrap();
+
+    let _client = TcpStream::connect(address).unwrap();
+    assert!(receiver.recv_timeout(Duration::from_secs(5)).unwrap());
 }
 
 #[test]

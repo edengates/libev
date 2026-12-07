@@ -360,29 +360,10 @@ impl<T> Future for CompletableFuture<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::utils::concurrent::scheduled_executor_service::block_on;
     use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::task::Wake;
     use std::thread;
     use std::time::Duration;
-
-    /// Runs a future on this thread, which parks until the future wakes it.
-    fn block_on<F: Future>(future: F) -> F::Output {
-        struct Unpark(thread::Thread);
-        impl Wake for Unpark {
-            fn wake(self: Arc<Self>) {
-                self.0.unpark();
-            }
-        }
-
-        let mut future = Box::pin(future);
-        let waker = Waker::from(Arc::new(Unpark(thread::current())));
-        loop {
-            if let Poll::Ready(output) = future.as_mut().poll(&mut Context::from_waker(&waker)) {
-                return output;
-            }
-            thread::park_timeout(Duration::from_secs(5));
-        }
-    }
 
     #[test]
     fn the_first_completion_wins() {
