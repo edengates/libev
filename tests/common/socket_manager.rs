@@ -1131,6 +1131,27 @@ fn thread_is_locked() {
 }
 
 #[test]
+fn bind_deadlock() {
+    let (sender, receiver) = mpsc::channel();
+    let manager = DefaultSocketManagerBuilder::new()
+        .set_socket_pool(shard_manager(1))
+        .add_event_listener(BufferForwardHandler)
+        .build()
+        .unwrap();
+
+    let pool = manager.socket_pool().provide();
+    pool.execute({
+        let manager = manager.clone();
+        move || {
+            sender.send(manager.bind("127.0.0.1:0")).ok();
+        }
+    })
+    .unwrap();
+    let data = receiver.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(data.unwrap_err().kind(), io::ErrorKind::Deadlock);
+}
+
+#[test]
 fn deadlock() {
     let (sender, receiver) = mpsc::channel();
     let server = DefaultSocketManagerBuilder::new()

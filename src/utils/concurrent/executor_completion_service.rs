@@ -91,6 +91,10 @@ impl ExecutorCompletionService {
         &self.port
     }
 
+    pub(crate) fn is_current(&self) -> bool {
+        ScheduledExecutorService::is_current(&self.port)
+    }
+
     /// Submits the task for execution.
     ///
     /// # Errors

@@ -225,7 +225,10 @@ impl SocketManager {
     ///
     /// # Errors
     ///
-    /// Returns an error if the address could not be resolved or the socket could not be bound.
+    /// Returns an error if the address could not be resolved or the socket could not be bound, and [`Deadlock`] if
+    /// called on the thread of the [`socket_pool`](Self::socket_pool).
+    ///
+    /// [`Deadlock`]: io::ErrorKind::Deadlock
     pub fn bind<A: ToSocketAddrs>(&self, address: A) -> io::Result<SocketAddr> {
         let address = address
             .to_socket_addrs()?
@@ -240,6 +243,9 @@ impl SocketManager {
         let address = listener.local_addr()?;
         let socket_manager = self.clone();
         let pool = self.socket_pool().provide();
+        if pool.is_current() {
+            return Err(io::ErrorKind::Deadlock.into());
+        }
         sync(handle::bind(pool, listener, socket_manager))?;
         Ok(address)
     }
