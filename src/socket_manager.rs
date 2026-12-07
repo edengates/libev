@@ -276,7 +276,9 @@ impl SocketManager {
         let socket_manager = self.clone();
         let pool = self.worker_pool().provide();
         let connection = CompletableFuture::new();
-        sync(handle::connect(pool, socket, address, socket_manager, connection.clone()))?;
+        if let Ok(Err(error)) = handle::connect(pool, socket, address, socket_manager, connection.clone()).try_recv() {
+            return Err(error);
+        }
         Ok(connection)
     }
 
