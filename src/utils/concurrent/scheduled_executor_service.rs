@@ -26,13 +26,16 @@ use futures_core::future::LocalBoxFuture;
 use log::{debug, error, warn};
 use rustc_hash::FxHashMap;
 use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::io;
 use std::mem;
 use std::panic::{self, AssertUnwindSafe};
+use std::pin::pin;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::task::Waker;
+use std::task::{Context, Poll, Wake, Waker};
+use std::thread::{self, Thread};
 use std::time::{Duration, Instant, SystemTime};
 
 /// A task to run on the thread of a [`ScheduledExecutorService`].
@@ -54,6 +57,51 @@ struct Worker {
     id: u64,
     timestamp: u64,
     increment: u64,
+    tasks: VecDeque<LocalBoxFuture<'static, ()>>,
+}
+
+/// Runs the [`Future`] on the thread of the current executor, now and every time it is woken, until it completes.
+///
+/// Called on a thread without an executor, blocks until the future completes.
+///
+/// # Errors
+///
+/// Returns [`BrokenPipe`](io::ErrorKind::BrokenPipe) if the executor of the current thread has been shut down.
+pub fn enqueue<F: Future<Output = ()> + 'static>(future: F) -> io::Result<()> {
+    let future = WORKER.with_borrow_mut(|worker| -> io::Result<_> {
+        match worker {
+            Some(worker) => {
+                worker.dispatcher.dispatch(Box::new(ScheduledExecutorService::run_tasks))?;
+                worker.tasks.push_back(Box::pin(future));
+                Ok(None)
+            }
+            None => Ok(Some(future)),
+        }
+    })?;
+    if let Some(future) = future {
+        block_on(future);
+    }
+    Ok(())
+}
+
+/// Runs the future on the current thread, which parks until the future wakes it.
+pub(crate) fn block_on<F: Future>(future: F) -> F::Output {
+    struct Unpark(Thread);
+
+    impl Wake for Unpark {
+        fn wake(self: Arc<Self>) {
+            self.0.unpark();
+        }
+    }
+
+    let mut future = pin!(future);
+    let waker = Waker::from(Arc::new(Unpark(thread::current())));
+    loop {
+        if let Poll::Ready(output) = future.as_mut().poll(&mut Context::from_waker(&waker)) {
+            return output;
+        }
+        thread::park();
+    }
 }
 
 impl Worker {
@@ -100,6 +148,7 @@ impl ScheduledExecutorService {
             id: WORKERS.fetch_add(1, Ordering::Relaxed) & 0x3FF,
             timestamp: 0,
             increment: 0,
+            tasks: VecDeque::new(),
         }));
         Self {
             array: EventArray::new(&port, capacity),
@@ -284,6 +333,12 @@ impl ScheduledExecutorService {
         });
     }
 
+    fn run_tasks(&mut self) {
+        while let Some(task) = WORKER.with_borrow_mut(|worker| worker.as_mut().and_then(|worker| worker.tasks.pop_front())) {
+            self.enqueue(task);
+        }
+    }
+
     /// Registers the socket of the `handle` and calls [`on_registered`](SocketHandler::on_registered).
     ///
     /// The handler stays registered if [`on_registered`](SocketHandler::on_registered) returns `Ok(true)`.
@@ -378,6 +433,8 @@ mod tests {
     use super::*;
     use crate::entities::ISnowflake;
     use crate::handle::Completion;
+    use crate::utils::concurrent::CompletableFuture;
+    use std::cell::Cell;
     use std::net::TcpListener;
     #[cfg(unix)]
     use std::os::fd::{AsFd, BorrowedFd};
@@ -473,6 +530,22 @@ mod tests {
         manager.enqueue(Box::pin(std::future::pending()));
         manager.enqueue(Box::pin(async {}));
         assert_ne!(Arc::as_ptr(manager.thread_waker.as_ref().unwrap()), hook);
+    }
+
+    #[test]
+    fn block() {
+        let future = CompletableFuture::new();
+        let data = Rc::new(Cell::new(0));
+        thread::spawn({
+            let future = future.clone();
+            move || future.complete(1)
+        });
+        super::enqueue({
+            let data = Rc::clone(&data);
+            async move { data.set(future.await.unwrap()) }
+        })
+        .unwrap();
+        assert_eq!(data.get(), 1);
     }
 
     #[test]
