@@ -1146,6 +1146,29 @@ fn deadlock() {
 }
 
 #[test]
+fn connect_deadlock() {
+    let (sender, receiver) = mpsc::channel();
+    let manager = DefaultSocketManagerBuilder::new()
+        .set_worker_pool(shard_manager(1))
+        .add_event_listener(BufferForwardHandler)
+        .build()
+        .unwrap();
+    let destination = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = destination.local_addr().unwrap();
+
+    let pool = manager.worker_pool().provide();
+    pool.execute({
+        let manager = manager.clone();
+        move || {
+            sender.send(manager.connect(address)).ok();
+        }
+    })
+    .unwrap();
+    let connection = receiver.recv_timeout(Duration::from_secs(5)).unwrap();
+    connection.unwrap().get().unwrap();
+}
+
+#[test]
 fn thread_queue() {
     let (sender, receiver) = mpsc::channel();
     let server = DefaultSocketManagerBuilder::new()
