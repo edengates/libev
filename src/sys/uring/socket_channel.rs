@@ -58,7 +58,7 @@ impl SocketChannel {
         self.cancelling &= more;
         match body {
             Some(message) => self.state.channel.read(manager, message),
-            None => self.state.channel.buffer().borrow_mut().close(),
+            None => self.state.channel.buffer().borrow_mut().shutdown_input(),
         }
         self.execute(manager)
     }

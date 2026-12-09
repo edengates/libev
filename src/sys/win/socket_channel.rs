@@ -73,7 +73,7 @@ impl SocketChannel {
                     }
                 }
                 Ok((0, _)) => {
-                    self.state.channel.buffer().borrow_mut().close();
+                    self.state.channel.buffer().borrow_mut().shutdown_input();
                     break;
                 }
                 _ => return Ok(false),

@@ -211,7 +211,7 @@ impl SocketChannel {
                     }
                 }
                 Ok((0, _)) => {
-                    self.channel.buffer().borrow_mut().close();
+                    self.channel.buffer().borrow_mut().shutdown_input();
                     break;
                 }
                 _ => return Ok(false),
@@ -224,6 +224,14 @@ impl SocketChannel {
 impl SocketHandler for SocketChannel {
     fn execute(&mut self, manager: &mut ScheduledExecutorService) -> io::Result<bool> {
         self.channel.execute(manager);
+        if self.channel.buffer().borrow().is_input_shutdown() {
+            if !self.channel.is_connected() {
+                self.channel.buffer().borrow_mut().close();
+            } else if !self.closing {
+                self.closing = true;
+                manager.close_after(self.channel.socket_manager().shutdown_timeout());
+            }
+        }
         while self.send()? {
             self.channel.execute(manager);
         }
@@ -232,11 +240,11 @@ impl SocketHandler for SocketChannel {
         } else {
             self.enable_flag(manager, WRITABLE)?;
         }
-        let (is_open, is_deafened) = {
+        let (is_open, is_readable) = {
             let buffer = self.channel.buffer().borrow();
-            (buffer.is_open(), buffer.is_deafened())
+            (buffer.is_open(), !buffer.is_input_shutdown() && !buffer.is_deafened())
         };
-        if !self.channel.is_connected() && is_open && !is_deafened {
+        if !self.channel.is_connected() && is_open && is_readable {
             self.enable_flag(manager, READABLE)?;
         } else {
             self.disable_flag(manager, READABLE)?;

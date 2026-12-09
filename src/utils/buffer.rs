@@ -24,6 +24,7 @@ pub struct Buffer {
     queued: Vec<BytesMut>,
     ready: Vec<BytesMut>,
     closed: bool,
+    input_shutdown: bool,
     size: usize,
     slowmode: bool,
     slowmode_changed: bool,
@@ -94,6 +95,14 @@ impl Buffer {
 
     pub fn is_open(&self) -> bool {
         !self.closed
+    }
+
+    pub fn shutdown_input(&mut self) {
+        self.input_shutdown = true;
+    }
+
+    pub fn is_input_shutdown(&self) -> bool {
+        self.input_shutdown
     }
 
     pub fn set_deafened(&mut self, deafened: bool) {
