@@ -41,9 +41,9 @@ pub struct ScheduledThreadPoolExecutor {
 }
 
 impl ScheduledThreadPoolExecutor {
-    /// Creates `shards_total` shards.
+    /// Creates `shard_count` shards.
     ///
-    /// If `shards_total` is 0, libev will select the number of shards automatically: `2 *` [`available_parallelism`].
+    /// If `shard_count` is 0, libev will select the number of shards automatically: `2 *` [`available_parallelism`].
     /// The `capacity` is the maximum number of events handled per poll.
     ///
     /// # Errors
@@ -51,13 +51,13 @@ impl ScheduledThreadPoolExecutor {
     /// Returns an error if one of the shards could not be created.
     ///
     /// [`available_parallelism`]: thread::available_parallelism
-    pub fn new(shards_total: usize, capacity: usize) -> io::Result<Self> {
-        Self::with_factory(shards_total, capacity, CompletionService::new_factory())
+    pub fn new(shard_count: usize, capacity: usize) -> io::Result<Self> {
+        Self::with_factory(shard_count, capacity, CompletionService::new_factory())
     }
 
-    /// Creates `shards_total` shards, each with the completion service that the `factory` creates.
+    /// Creates `shard_count` shards, each with the completion service that the `factory` creates.
     ///
-    /// If `shards_total` is 0, libev will select the number of shards automatically: `2 *` [`available_parallelism`].
+    /// If `shard_count` is 0, libev will select the number of shards automatically: `2 *` [`available_parallelism`].
     /// The `capacity` is the maximum number of events handled per poll.
     ///
     /// # Errors
@@ -66,14 +66,14 @@ impl ScheduledThreadPoolExecutor {
     ///
     /// [`available_parallelism`]: thread::available_parallelism
     pub fn with_factory(
-        shards_total: usize,
+        shard_count: usize,
         capacity: usize,
         factory: fn(u32) -> io::Result<CompletionService>,
     ) -> io::Result<Self> {
-        let shards_total = if shards_total == 0 { default_shard_total() } else { shards_total };
+        let shard_count = if shard_count == 0 { default_shard_count() } else { shard_count };
         let manager = ThreadPerTaskExecutor::new(CountingThreadFactory::of::<Self>("Scheduler"));
-        let mut shards = Vec::with_capacity(shards_total);
-        for _ in 0..shards_total {
+        let mut shards = Vec::with_capacity(shard_count);
+        for _ in 0..shard_count {
             shards.push(ExecutorCompletionService::with_factory(&manager, capacity, factory)?);
         }
 
@@ -99,7 +99,7 @@ impl ScheduledThreadPoolExecutor {
     }
 
     /// Returns the number of shards managed by this [`ScheduledThreadPoolExecutor`].
-    pub fn shards_total(&self) -> usize {
+    pub fn shard_count(&self) -> usize {
         self.length
     }
 
@@ -128,7 +128,7 @@ impl ScheduledThreadPoolExecutor {
     }
 }
 
-fn default_shard_total() -> usize {
+fn default_shard_count() -> usize {
     thread::available_parallelism().map_or(1, |n| n.get()) * 2
 }
 
@@ -256,15 +256,15 @@ mod tests {
     use std::ptr;
     use std::task::Wake;
 
-    fn manager(shards_total: usize) -> ScheduledThreadPoolExecutor {
-        ScheduledThreadPoolExecutor::new(shards_total, 64).unwrap()
+    fn manager(shard_count: usize) -> ScheduledThreadPoolExecutor {
+        ScheduledThreadPoolExecutor::new(shard_count, 64).unwrap()
     }
 
     #[test]
     fn provide() {
-        for (shards_total, order) in [(3, [0, 1, 2, 0]), (2, [0, 1, 0, 1])] {
-            let manager = manager(shards_total);
-            assert_eq!(manager.shards_total(), shards_total);
+        for (shard_count, order) in [(3, [0, 1, 2, 0]), (2, [0, 1, 0, 1])] {
+            let manager = manager(shard_count);
+            assert_eq!(manager.shard_count(), shard_count);
             for index in order {
                 assert!(ptr::eq(manager.provide(), &manager.shards()[index]));
             }
@@ -273,7 +273,7 @@ mod tests {
 
     #[test]
     fn count() {
-        assert_eq!(manager(0).shards_total(), default_shard_total());
+        assert_eq!(manager(0).shard_count(), default_shard_count());
     }
 
     #[test]
@@ -282,7 +282,7 @@ mod tests {
         assert!(manager.shard_by_id(3).is_none());
         for id in 0..3 {
             let shard = manager.shard_by_id(id).unwrap();
-            assert_eq!(shard.shards_total(), 1);
+            assert_eq!(shard.shard_count(), 1);
             assert!(ptr::eq(&shard.shards()[0], &manager.shards()[id]));
             // It has the one shard to give, however often it is asked
             for _ in 0..3 {
