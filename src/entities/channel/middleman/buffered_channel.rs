@@ -168,13 +168,13 @@ impl<N, P> BufferedChannel<N, P> {
 
     /// Request to write a message via this channel, with a [`WriteCompletion`].
     ///
-    /// The result is reported to the `completion` instead of closing the channel when the listener below fails to
+    /// The result is reported to the `completion` instead of closing the channel when the previous listener fails to
     /// handle the message.
     pub(crate) fn write_notify(&mut self, message: P, completion: WriteCompletion) {
         if !self.buffer.borrow().is_open() {
             completion.complete(Err(io::ErrorKind::NotConnected.into()));
         } else {
-            // The listener below reports the result to the completion, so there is no error to return here
+            // The previous listener reports the result to the completion, so there is no error to return here
             send(&self.parent, Command::Write(message, Some(completion))).ok();
         }
     }

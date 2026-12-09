@@ -24,10 +24,10 @@ use std::pin::Pin;
 use std::rc::Rc;
 use std::task::{Context, Poll};
 
-/// The sink of the listener below a channel, which handles the requests of the channel in order.
+/// The sink of the previous listener of a channel, which handles the requests of the channel in order.
 pub type Parent<T> = Rc<RefCell<dyn Sink<Command<T>, Error = io::Error> + Unpin>>;
 
-/// A request of a channel to the listener below it.
+/// A request of a channel to its previous listener.
 pub enum Command<T> {
     Write(T, Option<WriteCompletion>),
     Flush,
