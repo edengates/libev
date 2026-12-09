@@ -48,7 +48,7 @@ impl ConnectFuture {
     /// Fails the connection with an error of the same kind and message, an [`io::Error`] can not be cloned.
     pub(crate) fn failed(&mut self, error: &io::Error) {
         if let Some(connection) = self.0.take() {
-            connection.complete_exceptionally(io::Error::new(error.kind(), error.to_string()));
+            connection.fail(io::Error::new(error.kind(), error.to_string()));
         }
     }
 }
@@ -57,7 +57,7 @@ impl Drop for ConnectFuture {
     fn drop(&mut self) {
         if let Some(connection) = self.0.take() {
             let error = io::Error::new(io::ErrorKind::ConnectionAborted, "closed before the connection was established");
-            connection.complete_exceptionally(error);
+            connection.fail(error);
         }
     }
 }

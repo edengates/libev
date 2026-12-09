@@ -305,9 +305,9 @@ impl SocketManager {
                     let socket_manager = self.clone();
                     attempt.on_error(move |error| {
                         if addresses.len() == 0 || connection.is_done() || error.kind() == io::ErrorKind::ConnectionAborted {
-                            connection.complete_exceptionally(error);
+                            connection.fail(error);
                         } else if let Err(error) = socket_manager.connect_any(addresses, connection.clone()) {
-                            connection.complete_exceptionally(error);
+                            connection.fail(error);
                         }
                     });
                     return Ok(());
