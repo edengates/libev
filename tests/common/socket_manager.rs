@@ -1981,7 +1981,7 @@ fn builder() {
         .set_chunk_limit(10)
         .set_packet_limit(13)
         .set_tcp_no_delay(false)
-        .set_keep_alive_enable(true)
+        .set_keep_alive_enabled(true)
         .set_keep_alive(Duration::from_secs(12))
         .set_close_timeout(Duration::from_secs(9))
         .set_connect_timeout(Duration::from_secs(14))
