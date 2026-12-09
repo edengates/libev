@@ -20,4 +20,4 @@
 //! have operations to interact with them.
 pub mod channel;
 pub(crate) mod snowflake;
-pub use snowflake::ISnowflake;
+pub use snowflake::Snowflake;
