@@ -29,6 +29,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
+use std::vec;
 use typedmap::TypedDashMap;
 
 /// The core of libev. Acts as a manager for all channels. All parts of the API can be accessed starting from this
@@ -252,13 +253,15 @@ impl SocketManager {
 
     /// Opens a TCP connection to a remote host, with a new channel.
     ///
+    /// Every address that the `address` resolves to is tried in turn, until a connection is established.
+    ///
     /// Returns once the connection process has started, with a [`CompletableFuture`] that tells how it ends:
     ///
     /// - When the connection is established, the future completes with `Ok(())` and a [`ChannelReadyEvent`] is fired.
     /// - If the remote side refuses the connection, is not reachable, or does not answer within the
-    ///   [`connect_timeout`](Self::connect_timeout), the future fails with the error, for example
-    ///   [`ConnectionRefused`] or [`TimedOut`], and the channel is closed. No event is fired, as the channel never
-    ///   became ready.
+    ///   [`connect_timeout`](Self::connect_timeout) on every address, the future fails with the error of the last
+    ///   one, for example [`ConnectionRefused`] or [`TimedOut`], and the channel is closed. No event is fired, as the
+    ///   channel never became ready.
     /// - If the channel is closed before the connection is established, for example because this [`SocketManager`] is
     ///   shut down, the future fails with [`ConnectionAborted`].
     ///
@@ -274,18 +277,45 @@ impl SocketManager {
     /// [`TimedOut`]: io::ErrorKind::TimedOut
     /// [`ConnectionAborted`]: io::ErrorKind::ConnectionAborted
     pub fn connect<A: ToSocketAddrs>(&self, address: A) -> io::Result<CompletableFuture<()>> {
-        let address = address
-            .to_socket_addrs()?
-            .next()
-            .ok_or(io::ErrorKind::InvalidInput)?;
-        let socket = socket::client(&address)?;
-        let socket_manager = self.clone();
-        let pool = self.worker_pool().provide();
+        let addresses: Vec<SocketAddr> = address.to_socket_addrs()?.collect();
         let connection = CompletableFuture::new();
-        if let Ok(Err(error)) = handle::connect(pool, socket, address, socket_manager, connection.clone()).try_recv() {
-            return Err(error);
-        }
+        self.connect_any(addresses.into_iter(), connection.clone())?;
         Ok(connection)
+    }
+
+    fn connect_any(&self, mut addresses: vec::IntoIter<SocketAddr>, connection: CompletableFuture<()>) -> io::Result<()> {
+        let mut error = io::Error::from(io::ErrorKind::InvalidInput);
+        while let Some(address) = addresses.next() {
+            let attempt = CompletableFuture::new();
+            let data = socket::client(&address).and_then(|socket| {
+                let pool = self.worker_pool().provide();
+                match handle::connect(pool, socket, address, self.clone(), attempt.clone()).try_recv() {
+                    Ok(Err(error)) => Err(error),
+                    _ => Ok(()),
+                }
+            });
+            match data {
+                Ok(()) => {
+                    attempt.on_success({
+                        let connection = connection.clone();
+                        move |_| {
+                            connection.complete(());
+                        }
+                    });
+                    let socket_manager = self.clone();
+                    attempt.on_error(move |error| {
+                        if addresses.len() == 0 || connection.is_done() || error.kind() == io::ErrorKind::ConnectionAborted {
+                            connection.complete_exceptionally(error);
+                        } else if let Err(error) = socket_manager.connect_any(addresses, connection.clone()) {
+                            connection.complete_exceptionally(error);
+                        }
+                    });
+                    return Ok(());
+                }
+                Err(data) => error = data,
+            }
+        }
+        Err(error)
     }
 
     /// Shuts down this [`SocketManager`], closing all its connections.
