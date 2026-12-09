@@ -26,8 +26,8 @@ use std::cell::RefCell;
 use std::io;
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::rc::Rc;
-use std::sync::Arc;
 use std::sync::mpsc::Receiver;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use std::vec;
 use typedmap::TypedDashMap;
@@ -45,7 +45,7 @@ struct SocketManagerImpl {
     threading_config: ThreadingConfig,
     socket_config: SocketConfig,
     provider: EventManagerProvider,
-    context_map: TypedDashMap,
+    context_map: OnceLock<TypedDashMap>,
     channel_cache: ChannelCacheView,
 }
 
@@ -60,7 +60,7 @@ impl SocketManager {
                 threading_config,
                 socket_config,
                 provider,
-                context_map: TypedDashMap::new(),
+                context_map: OnceLock::new(),
                 channel_cache: ChannelCacheView::default(),
             }),
         }
@@ -185,7 +185,7 @@ impl SocketManager {
 
     /// The data mappings to use in this [`SocketManager`], shared by all its channels.
     pub fn context_map(&self) -> &TypedDashMap {
-        &self.inner.context_map
+        self.inner.context_map.get_or_init(TypedDashMap::new)
     }
 
     /// [`ChannelCacheView`] of all cached channels of this [`SocketManager`].
