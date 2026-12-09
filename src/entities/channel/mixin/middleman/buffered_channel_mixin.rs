@@ -93,7 +93,10 @@ impl BufferedChannelMixin {
         self.is_ready.get()
     }
 
-    pub(crate) fn ready(self: &Rc<Self>, manager: &mut ScheduledExecutorService) {
+    pub(crate) fn ready(self: &Rc<Self>, manager: &mut ScheduledExecutorService, local_address: Option<SocketAddr>) {
+        if let Some(address) = local_address {
+            self.thread_channel.set_local_address(address);
+        }
         self.is_ready.set(true);
         manager.add_channel(self.thread_channel.id(), self.clone());
         if let Some(top) = self.top.take() {

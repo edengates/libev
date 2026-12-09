@@ -33,6 +33,7 @@ pub struct ThreadChannel<N, P> {
     position: usize,
     dispatcher: Arc<Dispatcher>,
     remote_address: Arc<OnceLock<SocketAddr>>,
+    local_address: Arc<OnceLock<SocketAddr>>,
     marker: PhantomData<fn() -> (N, P)>,
 }
 
@@ -43,6 +44,7 @@ impl<N, P> Clone for ThreadChannel<N, P> {
             position: self.position,
             dispatcher: Arc::clone(&self.dispatcher),
             remote_address: Arc::clone(&self.remote_address),
+            local_address: Arc::clone(&self.local_address),
             marker: PhantomData,
         }
     }
@@ -55,6 +57,7 @@ impl<N, P> ThreadChannel<N, P> {
             position,
             dispatcher,
             remote_address: Arc::new(OnceLock::new()),
+            local_address: Arc::new(OnceLock::new()),
             marker: PhantomData,
         }
     }
@@ -65,6 +68,7 @@ impl<N, P> ThreadChannel<N, P> {
             position,
             dispatcher: Arc::clone(&self.dispatcher),
             remote_address: Arc::clone(&self.remote_address),
+            local_address: Arc::clone(&self.local_address),
             marker: PhantomData,
         }
     }
@@ -85,6 +89,18 @@ impl<N, P> ThreadChannel<N, P> {
     /// Sets the address of the remote side, which only the first call can do.
     pub(crate) fn set_remote_address(&self, address: SocketAddr) {
         self.remote_address.set(address).ok();
+    }
+
+    /// The local address of this channel, from any thread.
+    ///
+    /// It is the address that the socket is bound to, known once the channel is ready. It is `None` before that.
+    pub fn local_address(&self) -> Option<SocketAddr> {
+        self.local_address.get().copied()
+    }
+
+    /// Sets the local address, which only the first call can do.
+    pub(crate) fn set_local_address(&self, address: SocketAddr) {
+        self.local_address.set(address).ok();
     }
 }
 

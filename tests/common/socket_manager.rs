@@ -2616,3 +2616,62 @@ fn remote_address() {
         (Some(address), Some(address))
     );
 }
+
+struct LocalAddressAdapter {
+    callback: Sender<(Option<SocketAddr>, Option<SocketAddr>)>,
+}
+
+impl EventListener<BytesMut, BytesMut> for LocalAddressAdapter {}
+
+impl ListenerAdapter<BytesMut, BytesMut> for LocalAddressAdapter {
+    async fn on_ready(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>) -> io::Result<()> {
+        self.callback.send((channel.local_address(), channel.thread_channel().local_address())).ok();
+        channel.close();
+        Ok(())
+    }
+
+    async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.on_message_received(message);
+        Ok(())
+    }
+
+    async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.write(message)
+    }
+}
+
+#[test]
+fn local_address() {
+    // the local address of an accepted connection is the address it was accepted on
+    let (sender, receiver) = mpsc::channel();
+    let server = DefaultSocketManagerBuilder::new()
+        .set_socket_pool(shard_manager(1))
+        .add_event_listener_provider(move || LocalAddressAdapter {
+            callback: sender.clone(),
+        })
+        .build()
+        .unwrap();
+    let address = server.bind("127.0.0.1:0").unwrap();
+    let _client = TcpStream::connect(address).unwrap();
+    assert_eq!(
+        receiver.recv_timeout(Duration::from_secs(5)).unwrap(),
+        (Some(address), Some(address))
+    );
+
+    // the local address of a connection that is asked for is the address it connects from
+    let (sender, receiver) = mpsc::channel();
+    let manager = DefaultSocketManagerBuilder::new()
+        .set_socket_pool(shard_manager(1))
+        .add_event_listener_provider(move || LocalAddressAdapter {
+            callback: sender.clone(),
+        })
+        .build()
+        .unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    manager.connect(listener.local_addr().unwrap()).unwrap();
+    let (_stream, connected) = listener.accept().unwrap();
+    assert_eq!(
+        receiver.recv_timeout(Duration::from_secs(5)).unwrap(),
+        (Some(connected), Some(connected))
+    );
+}

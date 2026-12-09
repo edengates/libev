@@ -104,6 +104,13 @@ impl<N, P> BufferedChannel<N, P> {
         self.thread_channel.remote_address()
     }
 
+    /// The local address of this channel.
+    ///
+    /// It is the address that the socket is bound to, known once the channel is ready. It is `None` before that.
+    pub fn local_address(&self) -> Option<SocketAddr> {
+        self.thread_channel.local_address()
+    }
+
     /// The data mappings to use in [`SocketManager`], shared by all of its channels.
     pub fn context_map(&self) -> &TypedDashMap {
         self.socket_manager.context_map()

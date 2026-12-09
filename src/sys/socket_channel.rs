@@ -120,7 +120,7 @@ impl SocketChannel {
             socket_manager.keep_alive(),
             socket_manager.close_timeout(),
         )?;
-        self.channel.ready(manager);
+        self.channel.ready(manager, self.socket.local_addr().ok());
         self.execute(manager)
     }
 
