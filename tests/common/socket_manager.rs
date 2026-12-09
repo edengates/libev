@@ -866,6 +866,30 @@ impl ListenerAdapter<BytesMut, BytesMut> for EnqueueAdapter {
     }
 }
 
+#[derive(Clone)]
+struct HalfCloseAdapter;
+
+impl EventListener<BytesMut, BytesMut> for HalfCloseAdapter {}
+
+impl ListenerAdapter<BytesMut, BytesMut> for HalfCloseAdapter {
+    async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        let future = CompletableFuture::new();
+        thread::spawn({
+            let future = future.clone();
+            move || {
+                thread::sleep(Duration::from_millis(50));
+                future.complete(())
+            }
+        });
+        future.await?;
+        channel.send_message(message).queue(|_| (), |_| ())
+    }
+
+    async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.write(message)
+    }
+}
+
 fn shard_manager(shards_total: usize) -> ScheduledThreadPoolExecutor {
     ScheduledThreadPoolExecutor::new(shards_total, 64).unwrap()
 }
@@ -1281,6 +1305,25 @@ fn enqueue() {
 
     let _client = TcpStream::connect(address).unwrap();
     assert!(receiver.recv_timeout(Duration::from_secs(5)).unwrap());
+}
+
+#[test]
+fn half_close() {
+    let server = DefaultSocketManagerBuilder::new()
+        .set_socket_pool(shard_manager(1))
+        .add_event_listener(HalfCloseAdapter)
+        .build()
+        .unwrap();
+    let address = server.bind("127.0.0.1:0").unwrap();
+
+    let mut client = TcpStream::connect(address).unwrap();
+    client.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    client.write_all(b"ping").unwrap();
+    client.shutdown(Shutdown::Write).unwrap();
+
+    let mut data = Vec::new();
+    client.read_to_end(&mut data).unwrap();
+    assert_eq!(data, b"ping");
 }
 
 #[test]

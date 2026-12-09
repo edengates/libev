@@ -177,12 +177,20 @@ impl<T: SocketChannelMixin> SocketHandler for T {
     fn execute(&mut self, manager: &mut ScheduledExecutorService) -> io::Result<bool> {
         let channel = Rc::clone(&self.state().channel);
         channel.execute(manager);
+        if channel.buffer().borrow().is_input_shutdown() {
+            if !channel.is_connected() {
+                channel.buffer().borrow_mut().close();
+            } else if !self.state().closing {
+                self.state_mut().closing = true;
+                manager.close_after(channel.socket_manager().shutdown_timeout());
+            }
+        }
         self.send(manager)?;
-        let (is_open, is_deafened) = {
+        let (is_open, is_deafened, is_input_shutdown) = {
             let buffer = channel.buffer().borrow();
-            (buffer.is_open(), buffer.is_deafened())
+            (buffer.is_open(), buffer.is_deafened(), buffer.is_input_shutdown())
         };
-        if !self.state().receiving && !channel.is_connected() && is_open && !is_deafened {
+        if !self.state().receiving && !channel.is_connected() && is_open && !is_deafened && !is_input_shutdown {
             self.do_begin_read(manager)?;
             self.state_mut().receiving = true;
         } else if self.state().receiving && is_deafened {
