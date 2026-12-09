@@ -183,7 +183,7 @@ impl ScheduledExecutorService {
     }
 
     /// The number of handlers that are registered to this executor.
-    pub fn sockets_total(&self) -> usize {
+    pub fn socket_count(&self) -> usize {
         self.sockets.len()
     }
 

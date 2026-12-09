@@ -102,7 +102,7 @@ impl EventListener<BytesMut, BytesMut> for ShardManagerAdapter {}
 
 impl ListenerAdapter<BytesMut, BytesMut> for ShardManagerAdapter {
     async fn on_ready(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>) -> io::Result<()> {
-        self.callback.send(channel.socket_manager().worker_pool().shards_total()).ok();
+        self.callback.send(channel.socket_manager().worker_pool().shard_count()).ok();
         channel.close();
         Ok(())
     }
@@ -890,8 +890,8 @@ impl ListenerAdapter<BytesMut, BytesMut> for HalfCloseAdapter {
     }
 }
 
-fn shard_manager(shards_total: usize) -> ScheduledThreadPoolExecutor {
-    ScheduledThreadPoolExecutor::new(shards_total, 64).unwrap()
+fn shard_manager(shard_count: usize) -> ScheduledThreadPoolExecutor {
+    ScheduledThreadPoolExecutor::new(shard_count, 64).unwrap()
 }
 
 fn payload(length: usize, seed: usize) -> Vec<u8> {
@@ -1987,7 +1987,7 @@ fn shard_by_id() {
         assert!(other.shard_id(&channel).is_none());
         let id = pool.shard_id(&channel).unwrap();
         let shard = pool.shard_by_id(id).unwrap();
-        assert_eq!(shard.shards_total(), 1);
+        assert_eq!(shard.shard_count(), 1);
         assert!(std::ptr::eq(&pool.shards()[id], &shard.shards()[0]));
 
         let (sender, opened) = mpsc::channel();
