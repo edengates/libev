@@ -44,7 +44,7 @@ impl CountingThreadFactory {
     }
 
     /// Uses the type name of `T`, without its path, as identifier.
-    pub fn of<T>(specifier: &str) -> Self {
+    pub fn for_type<T>(specifier: &str) -> Self {
         Self::new(move || identifier_string::<T>(), specifier)
     }
 
@@ -129,8 +129,8 @@ mod tests {
     }
 
     #[test]
-    fn of() {
-        let factory = CountingThreadFactory::of::<TestWorker>("Io");
+    fn for_type() {
+        let factory = CountingThreadFactory::for_type::<TestWorker>("Io");
         assert_eq!(thread_name(&factory), "testWorker Io-Worker 1");
     }
 }

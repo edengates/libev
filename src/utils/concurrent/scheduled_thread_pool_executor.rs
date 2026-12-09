@@ -71,7 +71,7 @@ impl ScheduledThreadPoolExecutor {
         factory: fn(u32) -> io::Result<CompletionService>,
     ) -> io::Result<Self> {
         let shard_count = if shard_count == 0 { default_shard_count() } else { shard_count };
-        let manager = ThreadPerTaskExecutor::new(CountingThreadFactory::of::<Self>("Scheduler"));
+        let manager = ThreadPerTaskExecutor::new(CountingThreadFactory::for_type::<Self>("Scheduler"));
         let mut shards = Vec::with_capacity(shard_count);
         for _ in 0..shard_count {
             shards.push(ExecutorCompletionService::with_factory(&manager, capacity, factory)?);
