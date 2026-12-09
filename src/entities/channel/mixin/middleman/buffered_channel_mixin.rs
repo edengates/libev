@@ -15,7 +15,7 @@
  */
 
 use crate::SocketManager;
-use crate::entities::ISnowflake;
+use crate::entities::Snowflake;
 use crate::entities::channel::concrete::ThreadChannel;
 use crate::entities::channel::mixin::ChannelMixin;
 use crate::events::Event;

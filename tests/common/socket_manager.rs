@@ -15,7 +15,7 @@
  */
 use bytes::BytesMut;
 use futures_sink::Sink;
-use libev::entities::ISnowflake;
+use libev::entities::Snowflake;
 use libev::entities::channel::concrete::ThreadChannel;
 use libev::entities::channel::middleman::BufferedChannel;
 use libev::events::GenericEvent;

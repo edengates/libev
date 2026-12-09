@@ -22,7 +22,7 @@ pub const EPOCH: u64 = 1_739_232_000_000;
 pub const TIMESTAMP_OFFSET: u64 = 22;
 
 /// Marks a snowflake entity. Snowflake entities are ones that have an id that uniquely identifies them.
-pub trait ISnowflake {
+pub trait Snowflake {
     /// The Snowflake id of this entity. This is unique to every entity and will never change.
     fn id(&self) -> u64;
 

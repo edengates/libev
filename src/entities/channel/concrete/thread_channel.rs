@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-use crate::entities::ISnowflake;
+use crate::entities::Snowflake;
 use crate::entities::channel::middleman::BufferedChannel;
 use crate::requests::sockactions::ThreadMessageCreateAction;
 use crate::utils::concurrent::{Dispatcher, ScheduledExecutorService};
@@ -196,7 +196,7 @@ impl<N: 'static, P: Send + 'static> ThreadChannel<N, P> {
     }
 }
 
-impl<N, P> ISnowflake for ThreadChannel<N, P> {
+impl<N, P> Snowflake for ThreadChannel<N, P> {
     fn id(&self) -> u64 {
         self.id
     }
