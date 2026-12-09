@@ -18,10 +18,10 @@ use std::io;
 
 /// Reports what happened to a message that was written to a [`BufferedChannel`].
 ///
-/// The listener below the one that wrote the message completes it once its [`write`] has returned: with `Ok(())` when
-/// it has handled the message and passed its result on to the next handler, or with the error that its [`write`]
-/// returned. An error that is reported here does not close the channel, while an error of a message without a
-/// [`WriteCompletion`] does.
+/// The previous listener of the one that wrote the message completes it once its [`write`] has returned: with
+/// `Ok(())` when it has handled the message and passed its result on to the next handler, or with the error that its
+/// [`write`] returned. An error that is reported here does not close the channel, while an error of a message without
+/// a [`WriteCompletion`] does.
 ///
 /// It is completed exactly once. If the channel is closed before the message was handled, it is completed with
 /// [`NotConnected`].

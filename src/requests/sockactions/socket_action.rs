@@ -70,7 +70,7 @@ pub trait SocketAction<T>: Sized {
     ///
     /// For [`send_message`](crate::entities::channel::middleman::BufferedChannel::send_message) the request is handled
     /// once the next listener, towards the socket, has returned from its
-    /// [`write`](crate::hooks::ListenerAdapter::write) and passed the result on to the handler below it. The socket
+    /// [`write`](crate::hooks::ListenerAdapter::write) and passed the result on to its previous handler. The socket
     /// is the last handler, it takes the message into the buffer of the channel. A message that the listener fails to
     /// handle, for example because it can not be encoded, is reported to `failure` and does not close the channel.
     /// Messages sent with [`complete`](Self::complete) or by awaiting the action have no callback to report to, so
