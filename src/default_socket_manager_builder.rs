@@ -226,19 +226,19 @@ impl<P: EventManager> DefaultSocketManagerBuilder<P> {
     /// The connection is closed when the remote side does not answer.
     ///
     /// Default: `false`
-    pub fn set_keep_alive_enable(mut self, enable: bool) -> Self {
-        self.is_keep_alive_enabled = enable;
+    pub fn set_keep_alive_enabled(mut self, enabled: bool) -> Self {
+        self.is_keep_alive_enabled = enabled;
         self
     }
 
     /// Sets the idle time before the first keepalive probe is sent, the `TCP_KEEPIDLE` option.
     ///
     /// The duration only has a precision of seconds and will be silently truncated. It takes effect only if the
-    /// keepalive is enabled by [`set_keep_alive_enable`].
+    /// keepalive is enabled by [`set_keep_alive_enabled`].
     ///
     /// Default: `None` (the value of the operating system)
     ///
-    /// [`set_keep_alive_enable`]: Self::set_keep_alive_enable
+    /// [`set_keep_alive_enabled`]: Self::set_keep_alive_enabled
     pub fn set_keep_alive(mut self, keep_alive: Duration) -> Self {
         self.keep_alive = Some(keep_alive);
         self
