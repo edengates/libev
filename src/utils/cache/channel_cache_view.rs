@@ -36,7 +36,7 @@ impl ChannelCacheView {
     }
 
     /// Retrieves the entity represented by the provided ID.
-    pub fn get_element_by_id<N: 'static, P: 'static>(&self, id: u64) -> Option<ThreadChannel<N, P>> {
+    pub fn element_by_id<N: 'static, P: 'static>(&self, id: u64) -> Option<ThreadChannel<N, P>> {
         self.read().get(&id).and_then(|channel| channel.downcast_ref().cloned())
     }
 
