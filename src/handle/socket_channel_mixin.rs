@@ -110,7 +110,7 @@ pub(crate) trait SocketChannelMixin: Sized {
             socket_manager.keep_alive(),
             socket_manager.close_timeout(),
         )?;
-        state.channel.ready(manager);
+        state.channel.ready(manager, state.socket.local_addr().ok());
         SocketHandler::execute(self, manager)
     }
 
