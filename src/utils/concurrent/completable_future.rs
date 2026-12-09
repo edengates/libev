@@ -118,7 +118,7 @@ impl<T> CompletableFuture<T> {
     /// Creates a new [`CompletableFuture`] that is complete with the `error`.
     pub fn failed_future(error: io::Error) -> Self {
         let future = Self::new();
-        future.complete_exceptionally(error);
+        future.fail(error);
         future
     }
 
@@ -128,7 +128,7 @@ impl<T> CompletableFuture<T> {
     }
 
     /// Completes the future with the `error`. Returns `false`, and drops the error, if it is complete already.
-    pub fn complete_exceptionally(&self, error: io::Error) -> bool {
+    pub fn fail(&self, error: io::Error) -> bool {
         let outcome = Outcome::Failure(error.kind());
         self.finish(Err(error), outcome)
     }
@@ -155,7 +155,7 @@ impl<T> CompletableFuture<T> {
     }
 
     /// Whether this task has an error, which a cancellation is as well.
-    pub fn is_completed_exceptionally(&self) -> bool {
+    pub fn is_error(&self) -> bool {
         matches!(
             self.lock().outcome,
             Some(Outcome::Failure(_) | Outcome::Cancelled)
@@ -373,9 +373,9 @@ mod tests {
 
         assert!(future.complete(1));
         assert!(!future.complete(2));
-        assert!(!future.complete_exceptionally(io::ErrorKind::TimedOut.into()));
+        assert!(!future.fail(io::ErrorKind::TimedOut.into()));
         assert!(!future.cancel());
-        assert!(future.is_done() && !future.is_cancelled() && !future.is_completed_exceptionally());
+        assert!(future.is_done() && !future.is_cancelled() && !future.is_error());
         assert_eq!(future.outcome(), Some(Outcome::Success));
         assert_eq!(future.get().unwrap(), 1);
     }
@@ -384,13 +384,13 @@ mod tests {
     fn completes_with_an_error() {
         let future = CompletableFuture::<u8>::new();
         assert!(
-            future.complete_exceptionally(io::Error::new(io::ErrorKind::TimedOut, "no answer"))
+            future.fail(io::Error::new(io::ErrorKind::TimedOut, "no answer"))
         );
         assert_eq!(
             future.outcome(),
             Some(Outcome::Failure(io::ErrorKind::TimedOut))
         );
-        assert!(future.is_completed_exceptionally() && !future.is_cancelled());
+        assert!(future.is_error() && !future.is_cancelled());
         let error = future.get().unwrap_err();
         assert_eq!(
             (error.kind(), error.to_string()),
@@ -402,7 +402,7 @@ mod tests {
     fn is_cancelled() {
         let future = CompletableFuture::<u8>::new();
         assert!(future.cancel());
-        assert!(future.is_done() && future.is_cancelled() && future.is_completed_exceptionally());
+        assert!(future.is_done() && future.is_cancelled() && future.is_error());
         assert_eq!(future.get().unwrap_err().kind(), io::ErrorKind::Interrupted);
         assert!(!future.complete(1));
     }
@@ -424,8 +424,8 @@ mod tests {
         }
         assert!(told.lock().unwrap().is_empty());
 
-        future.complete_exceptionally(io::ErrorKind::TimedOut.into());
-        future.complete_exceptionally(io::ErrorKind::NotFound.into());
+        future.fail(io::ErrorKind::TimedOut.into());
+        future.fail(io::ErrorKind::NotFound.into());
         let late = told.clone();
         future.when_complete(move |outcome| late.lock().unwrap().push(("late", outcome))); // complete already
 
@@ -482,7 +482,7 @@ mod tests {
     fn keeps_what_has_no_callback_for_get() {
         let future = CompletableFuture::<u8>::new();
         future.on_success(|_| unreachable!());
-        future.complete_exceptionally(io::ErrorKind::NotFound.into());
+        future.fail(io::ErrorKind::NotFound.into());
         assert_eq!(future.get().unwrap_err().kind(), io::ErrorKind::NotFound);
 
         let future = CompletableFuture::<u8>::new();
@@ -549,7 +549,7 @@ mod tests {
         let completer = future.clone();
         let handle = thread::spawn(move || {
             thread::sleep(Duration::from_millis(50));
-            completer.complete_exceptionally(io::ErrorKind::TimedOut.into())
+            completer.fail(io::ErrorKind::TimedOut.into())
         });
         assert_eq!(
             block_on(future).unwrap_err().kind(),
