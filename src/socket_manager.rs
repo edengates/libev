@@ -205,8 +205,8 @@ impl SocketManager {
     /// Gets a channel that has the same id as the one provided.
     ///
     /// If there is no channel with an id that matches the provided one, then this returns `None`.
-    pub fn get_channel_by_id<N: 'static, P: 'static>(&self, id: u64) -> Option<ThreadChannel<N, P>> {
-        self.inner.channel_cache.get_element_by_id(id)
+    pub fn channel_by_id<N: 'static, P: 'static>(&self, id: u64) -> Option<ThreadChannel<N, P>> {
+        self.inner.channel_cache.element_by_id(id)
     }
 
     pub(crate) fn proxy(

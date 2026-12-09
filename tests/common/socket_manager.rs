@@ -1381,7 +1381,7 @@ fn thread_pipeline() {
     let mut client = TcpStream::connect(address).unwrap();
     client.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
     let channel = receiver.recv_timeout(Duration::from_secs(5)).unwrap();
-    assert!(server.get_channel_by_id::<String, String>(channel.id()).is_some());
+    assert!(server.channel_by_id::<String, String>(channel.id()).is_some());
     thread::spawn(move || {
         channel.send_message(String::from("ping")).complete().unwrap();
         channel.close().unwrap();
@@ -1410,8 +1410,8 @@ fn channel_cache() {
     let channel = receiver.recv_timeout(Duration::from_secs(5)).unwrap();
     assert_eq!(server.channel_cache().len(), 1);
     assert_eq!(server.channels::<BytesMut, BytesMut>().len(), 1);
-    assert!(server.get_channel_by_id::<BytesMut, BytesMut>(channel.id()).is_some());
-    assert!(server.get_channel_by_id::<String, String>(channel.id()).is_none());
+    assert!(server.channel_by_id::<BytesMut, BytesMut>(channel.id()).is_some());
+    assert!(server.channel_by_id::<String, String>(channel.id()).is_none());
 
     channel.close().unwrap();
     client.read_to_end(&mut Vec::new()).unwrap();
@@ -1419,7 +1419,7 @@ fn channel_cache() {
     while !server.channel_cache().is_empty() && Instant::now() < deadline {
         thread::sleep(Duration::from_millis(1));
     }
-    assert!(server.get_channel_by_id::<BytesMut, BytesMut>(channel.id()).is_none());
+    assert!(server.channel_by_id::<BytesMut, BytesMut>(channel.id()).is_none());
 }
 
 #[test]
