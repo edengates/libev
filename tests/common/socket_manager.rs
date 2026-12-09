@@ -1010,6 +1010,29 @@ fn connect_fails_when_refused() {
 }
 
 #[test]
+fn connect_tries_every_address() {
+    let refused = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    let server = DefaultSocketManagerBuilder::new()
+        .set_socket_pool(shard_manager(1))
+        .add_event_listener(BufferForwardHandler)
+        .build()
+        .unwrap();
+    let address = server.bind("127.0.0.1:0").unwrap();
+
+    let (sender, receiver) = mpsc::channel();
+    let manager = DefaultSocketManagerBuilder::new()
+        .set_socket_pool(shard_manager(1))
+        .add_event_listener_provider(move || TestHandler {
+            callback: sender.clone(),
+        })
+        .build()
+        .unwrap();
+    let connection = manager.connect(&[refused, address][..]).unwrap();
+    connection.get().unwrap();
+    assert_eq!(receiver.recv_timeout(Duration::from_secs(5)).unwrap(), b"ping");
+}
+
+#[test]
 fn connect_reports_to_callbacks() {
     let address = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
     let manager = DefaultSocketManagerBuilder::new()
