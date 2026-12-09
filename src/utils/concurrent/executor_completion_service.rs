@@ -68,6 +68,7 @@ impl ExecutorCompletionService {
                     // Now run all tasks before trying to run IO again.
                     dispatcher.reset();
                     while let Ok(task) = receiver.try_recv() {
+                        dispatcher.take_task();
                         if panic::catch_unwind(AssertUnwindSafe(|| task(&mut manager))).is_err() {
                             error!("Caught an exception in queue processing thread");
                         }
@@ -89,6 +90,16 @@ impl ExecutorCompletionService {
     /// The completion service of this manager.
     pub fn port(&self) -> &CompletionService {
         &self.port
+    }
+
+    /// The current amount of queued tasks waiting to be run by this manager.
+    pub fn tasks_queued(&self) -> usize {
+        self.dispatcher.tasks_queued()
+    }
+
+    /// The number of channels that are registered to this manager.
+    pub fn channel_count(&self) -> usize {
+        self.dispatcher.channel_count()
     }
 
     pub(crate) fn is_current(&self) -> bool {
