@@ -2741,3 +2741,73 @@ fn local_address() {
         (Some(connected), Some(connected))
     );
 }
+
+struct ChannelCountAdapter {
+    callback: Sender<usize>,
+}
+
+impl EventListener<BytesMut, BytesMut> for ChannelCountAdapter {}
+
+impl ListenerAdapter<BytesMut, BytesMut> for ChannelCountAdapter {
+    async fn on_ready(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>) -> io::Result<()> {
+        self.callback.send(channel.socket_manager().socket_pool().provide().channel_count()).ok();
+        channel.close();
+        Ok(())
+    }
+
+    async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.on_message_received(message);
+        Ok(())
+    }
+
+    async fn on_channel_disconnect(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>) -> io::Result<()> {
+        self.callback.send(channel.socket_manager().socket_pool().provide().channel_count()).ok();
+        Ok(())
+    }
+
+    async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        channel.write(message)
+    }
+}
+
+#[test]
+fn channel_count() {
+    let (sender, receiver) = mpsc::channel();
+    let server = DefaultSocketManagerBuilder::new()
+        .set_socket_pool(shard_manager(1))
+        .add_event_listener_provider(move || ChannelCountAdapter {
+            callback: sender.clone(),
+        })
+        .build()
+        .unwrap();
+    let address = server.bind("127.0.0.1:0").unwrap();
+    let _client = TcpStream::connect(address).unwrap();
+    assert_eq!(receiver.recv_timeout(Duration::from_secs(5)).unwrap(), 1);
+    assert_eq!(receiver.recv_timeout(Duration::from_secs(5)).unwrap(), 0);
+}
+
+#[test]
+fn tasks_queued() {
+    let pool = shard_manager(1);
+    let shard = pool.provide();
+    let (started, running) = mpsc::channel();
+    let (release, released) = mpsc::channel::<()>();
+    shard
+        .execute(move || {
+            started.send(()).unwrap();
+            released.recv().ok();
+        })
+        .unwrap();
+    running.recv_timeout(Duration::from_secs(5)).unwrap();
+    let (sender, receiver) = mpsc::channel();
+    for _ in 0..2 {
+        let sender = sender.clone();
+        shard.execute(move || sender.send(()).unwrap()).unwrap();
+    }
+    assert_eq!(shard.tasks_queued(), 2);
+    release.send(()).unwrap();
+    for _ in 0..2 {
+        receiver.recv_timeout(Duration::from_secs(5)).unwrap();
+    }
+    assert_eq!(shard.tasks_queued(), 0);
+}

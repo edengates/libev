@@ -212,6 +212,11 @@ impl<N, P> BufferedChannel<N, P> {
         self.buffer.borrow().is_slowmode()
     }
 
+    /// The current amount of queued bytes waiting to be written to the socket.
+    pub fn bytes_queued(&self) -> usize {
+        self.buffer.borrow().bytes_queued()
+    }
+
     /// Request to flush all pending messages via this channel.
     ///
     /// [`MessageCreateAction::queue`] calls this method for you.
@@ -350,6 +355,7 @@ mod tests {
             .send_message(BytesMut::from(&b"ping"[..]))
             .complete()
             .unwrap();
+        assert_eq!(channel.bytes_queued(), 4);
         channel.close();
         assert!(channel.write(BytesMut::from(&b"pong"[..])).is_err());
         assert_eq!(buffer.borrow_mut().read(usize::MAX).len(), 1);

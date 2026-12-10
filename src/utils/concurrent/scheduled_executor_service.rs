@@ -215,12 +215,16 @@ impl ScheduledExecutorService {
     /// Makes the channel reachable by its `id` for [`execute_channel`](Self::execute_channel), for the handler
     /// that is being handled.
     pub fn add_channel(&mut self, id: u64, channel: Rc<dyn ChannelMixin>) {
-        self.channels.insert(id, (self.socket_id, channel));
+        if self.channels.insert(id, (self.socket_id, channel)).is_none() {
+            Self::dispatcher().update_channel_count(true);
+        }
     }
 
     /// Makes the channel with the `id` unreachable again.
     pub fn remove_channel(&mut self, id: u64) {
-        self.channels.remove(&id);
+        if self.channels.remove(&id).is_some() {
+            Self::dispatcher().update_channel_count(false);
+        }
     }
 
     /// Runs the `action` on the channel of type `C` at `position` in the channel with the `id`, then wakes the channel
