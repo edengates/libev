@@ -283,13 +283,19 @@ impl SocketManager {
         Ok(connection)
     }
 
-    fn connect_any(&self, mut addresses: vec::IntoIter<SocketAddr>, connection: CompletableFuture<()>) -> io::Result<()> {
+    fn connect_any(
+        &self,
+        mut addresses: vec::IntoIter<SocketAddr>,
+        connection: CompletableFuture<()>,
+    ) -> io::Result<()> {
         let mut error = io::Error::from(io::ErrorKind::InvalidInput);
         while let Some(address) = addresses.next() {
             let attempt = CompletableFuture::new();
             let data = socket::client(&address).and_then(|socket| {
                 let pool = self.worker_pool().provide();
-                match handle::connect(pool, socket, address, self.clone(), attempt.clone()).try_recv() {
+                match handle::connect(pool, socket, address, self.clone(), attempt.clone())
+                    .try_recv()
+                {
                     Ok(Err(error)) => Err(error),
                     _ => Ok(()),
                 }
@@ -304,9 +310,14 @@ impl SocketManager {
                     });
                     let socket_manager = self.clone();
                     attempt.on_error(move |error| {
-                        if addresses.len() == 0 || connection.is_done() || error.kind() == io::ErrorKind::ConnectionAborted {
+                        if addresses.len() == 0
+                            || connection.is_done()
+                            || error.kind() == io::ErrorKind::ConnectionAborted
+                        {
                             connection.fail(error);
-                        } else if let Err(error) = socket_manager.connect_any(addresses, connection.clone()) {
+                        } else if let Err(error) =
+                            socket_manager.connect_any(addresses, connection.clone())
+                        {
                             connection.fail(error);
                         }
                     });
@@ -349,5 +360,6 @@ impl SocketManager {
 }
 
 fn sync(data: Receiver<io::Result<()>>) -> io::Result<()> {
-    data.recv().map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))?
+    data.recv()
+        .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))?
 }

@@ -31,10 +31,7 @@ pub struct SocketChannel {
 }
 
 impl SocketChannel {
-    pub(crate) fn new(
-        socket: TcpStream,
-        socket_manager: SocketManager,
-    ) -> Self {
+    pub(crate) fn new(socket: TcpStream, socket_manager: SocketManager) -> Self {
         Self {
             state: SocketChannelState::new(socket, None, socket_manager),
             cancelling: false,
@@ -53,7 +50,12 @@ impl SocketChannel {
         }
     }
 
-    fn read(&mut self, manager: &mut ScheduledExecutorService, body: Option<BytesMut>, more: bool) -> io::Result<bool> {
+    fn read(
+        &mut self,
+        manager: &mut ScheduledExecutorService,
+        body: Option<BytesMut>,
+        more: bool,
+    ) -> io::Result<bool> {
         self.state.receiving = more;
         self.cancelling &= more;
         match body {
@@ -73,7 +75,11 @@ impl SocketChannelMixin for SocketChannel {
         &mut self.state
     }
 
-    fn handle_event(&mut self, manager: &mut ScheduledExecutorService, data: io::Result<Event>) -> io::Result<bool> {
+    fn handle_event(
+        &mut self,
+        manager: &mut ScheduledExecutorService,
+        data: io::Result<Event>,
+    ) -> io::Result<bool> {
         let packet = match data {
             Ok(Event::IoUring(packet)) => packet,
             Err(error)
@@ -118,7 +124,11 @@ impl SocketChannelMixin for SocketChannel {
         Ok(())
     }
 
-    fn do_write(&mut self, manager: &mut ScheduledExecutorService, messages: Vec<BytesMut>) -> io::Result<()> {
+    fn do_write(
+        &mut self,
+        manager: &mut ScheduledExecutorService,
+        messages: Vec<BytesMut>,
+    ) -> io::Result<()> {
         if let Some(packet) = manager.array.messages.pop() {
             self.state.channel.buffer().borrow_mut().reuse(packet);
         }

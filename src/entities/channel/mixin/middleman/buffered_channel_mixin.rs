@@ -93,14 +93,20 @@ impl BufferedChannelMixin {
         self.is_ready.get()
     }
 
-    pub(crate) fn ready(self: &Rc<Self>, manager: &mut ScheduledExecutorService, local_address: Option<SocketAddr>) {
+    pub(crate) fn ready(
+        self: &Rc<Self>,
+        manager: &mut ScheduledExecutorService,
+        local_address: Option<SocketAddr>,
+    ) {
         if let Some(address) = local_address {
             self.thread_channel.set_local_address(address);
         }
         self.is_ready.set(true);
         manager.add_channel(self.thread_channel.id(), self.clone());
         if let Some(top) = self.top.take() {
-            self.socket_manager.channel_cache().add(self.thread_channel.id(), top);
+            self.socket_manager
+                .channel_cache()
+                .add(self.thread_channel.id(), top);
         }
         self.handle_event(manager, ChannelReadyEvent);
         if let Some(timeout) = self.socket_manager.afk_timeout() {
@@ -112,7 +118,9 @@ impl BufferedChannelMixin {
         if self.socket_manager.afk_timeout().is_some() {
             self.heartbeat_start_time.set(Instant::now());
         }
-        self.events.borrow_mut().push_back(Payload::Message(MessageReceivedEvent::new(message)));
+        self.events
+            .borrow_mut()
+            .push_back(Payload::Message(MessageReceivedEvent::new(message)));
         self.wake(manager);
     }
 
@@ -120,9 +128,11 @@ impl BufferedChannelMixin {
         if self.socket_manager.afk_timeout().is_some() {
             self.heartbeat_start_time.set(Instant::now());
         }
-        self.buffer
-            .borrow_mut()
-            .skip(size, self.socket_manager.threshold(), self.socket_manager.large_threshold());
+        self.buffer.borrow_mut().skip(
+            size,
+            self.socket_manager.threshold(),
+            self.socket_manager.large_threshold(),
+        );
     }
 
     pub(crate) fn execute(self: &Rc<Self>, manager: &mut ScheduledExecutorService) {
@@ -150,7 +160,9 @@ impl BufferedChannelMixin {
             return;
         }
         manager.remove_channel(self.thread_channel.id());
-        self.socket_manager.channel_cache().remove(self.thread_channel.id());
+        self.socket_manager
+            .channel_cache()
+            .remove(self.thread_channel.id());
         self.buffer.borrow_mut().close();
         self.handle_event(manager, ChannelDisconnectEvent);
         if self.is_connected() {
@@ -159,7 +171,9 @@ impl BufferedChannelMixin {
     }
 
     fn handle_event<E: Event>(self: &Rc<Self>, manager: &mut ScheduledExecutorService, event: E) {
-        self.events.borrow_mut().push_back(Payload::Event(event.identifier(), Box::new(event)));
+        self.events
+            .borrow_mut()
+            .push_back(Payload::Event(event.identifier(), Box::new(event)));
         self.wake(manager);
     }
 

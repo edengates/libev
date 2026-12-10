@@ -37,7 +37,11 @@ pub(crate) struct SocketChannelState {
 }
 
 impl SocketChannelState {
-    pub(crate) fn new(socket: TcpStream, socket_address: Option<SocketAddr>, socket_manager: SocketManager) -> Self {
+    pub(crate) fn new(
+        socket: TcpStream,
+        socket_address: Option<SocketAddr>,
+        socket_manager: SocketManager,
+    ) -> Self {
         // A connection that is accepted has its peer already, a connection that is asked for has the address it is
         // connecting to
         let remote_address = socket_address.or_else(|| socket.peer_addr().ok());
@@ -84,7 +88,11 @@ pub(crate) trait SocketChannelMixin: Sized {
 
     fn state_mut(&mut self) -> &mut SocketChannelState;
 
-    fn handle_event(&mut self, manager: &mut ScheduledExecutorService, completion: Completion) -> io::Result<bool>;
+    fn handle_event(
+        &mut self,
+        manager: &mut ScheduledExecutorService,
+        completion: Completion,
+    ) -> io::Result<bool>;
 
     fn do_register(&self) -> io::Result<()> {
         Ok(())
@@ -96,7 +104,11 @@ pub(crate) trait SocketChannelMixin: Sized {
         Ok(())
     }
 
-    fn do_write(&mut self, manager: &mut ScheduledExecutorService, messages: Vec<BytesMut>) -> io::Result<()>;
+    fn do_write(
+        &mut self,
+        manager: &mut ScheduledExecutorService,
+        messages: Vec<BytesMut>,
+    ) -> io::Result<()>;
 
     fn do_close(&mut self, _manager: &mut ScheduledExecutorService) {}
 
@@ -164,7 +176,11 @@ impl<T: SocketChannelMixin> SocketHandler for T {
         }
     }
 
-    fn handle(&mut self, manager: &mut ScheduledExecutorService, completion: Completion) -> io::Result<bool> {
+    fn handle(
+        &mut self,
+        manager: &mut ScheduledExecutorService,
+        completion: Completion,
+    ) -> io::Result<bool> {
         let result = self.handle_event(manager, completion);
         // The executor does not keep the error that closes a channel, so a connection that fails, for example because
         // it is refused, has to report it here
@@ -188,9 +204,18 @@ impl<T: SocketChannelMixin> SocketHandler for T {
         self.send(manager)?;
         let (is_open, is_deafened, is_input_shutdown) = {
             let buffer = channel.buffer().borrow();
-            (buffer.is_open(), buffer.is_deafened(), buffer.is_input_shutdown())
+            (
+                buffer.is_open(),
+                buffer.is_deafened(),
+                buffer.is_input_shutdown(),
+            )
         };
-        if !self.state().receiving && !channel.is_connected() && is_open && !is_deafened && !is_input_shutdown {
+        if !self.state().receiving
+            && !channel.is_connected()
+            && is_open
+            && !is_deafened
+            && !is_input_shutdown
+        {
             self.do_begin_read(manager)?;
             self.state_mut().receiving = true;
         } else if self.state().receiving && is_deafened {

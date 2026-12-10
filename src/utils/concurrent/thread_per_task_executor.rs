@@ -54,7 +54,11 @@ mod tests {
         let manager = ThreadPerTaskExecutor::new(factory);
         let (sender, receiver) = mpsc::channel();
         manager
-            .execute(move || sender.send(thread::current().name().unwrap().to_string()).unwrap())
+            .execute(move || {
+                sender
+                    .send(thread::current().name().unwrap().to_string())
+                    .unwrap()
+            })
             .unwrap();
         assert_eq!(receiver.recv().unwrap(), "Test Executor-Worker 1");
     }

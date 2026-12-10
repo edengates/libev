@@ -33,20 +33,29 @@ impl EventListener<BytesMut, BytesMut> for MessageCreateExample {}
 impl ListenerAdapter<BytesMut, BytesMut> for MessageCreateExample {
     // This overrides the method called on_ready in the ListenerAdapter trait
     // It gets called once the connection to the address is established
-    async fn on_ready(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>) -> io::Result<()> {
+    async fn on_ready(
+        &mut self,
+        channel: &mut BufferedChannel<BytesMut, BytesMut>,
+    ) -> io::Result<()> {
         // send_message(...) creates a MessageCreateAction, nothing is sent until you queue it
         // queue(...) sends the message to the next listener, or to the socket if there is none, and calls one of the
         // callbacks with the result. They run after on_ready has returned, so they can not borrow self: clone what
         // they need
         let content = self.content.clone();
-        channel.send_message(BytesMut::from(content.as_bytes())).queue(
-            move |_| println!("[sent] {content}"),
-            |error| eprintln!("The message could not be sent: {error}"),
-        )
+        channel
+            .send_message(BytesMut::from(content.as_bytes()))
+            .queue(
+                move |_| println!("[sent] {content}"),
+                |error| eprintln!("The message could not be sent: {error}"),
+            )
     }
 
     // Gets called for every reply of the address, this one prints it and closes the channel
-    async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+    async fn on_message_received(
+        &mut self,
+        channel: &mut BufferedChannel<BytesMut, BytesMut>,
+        message: BytesMut,
+    ) -> io::Result<()> {
         println!("[reply] {}", String::from_utf8_lossy(&message));
         channel.close();
         Ok(())
@@ -54,14 +63,20 @@ impl ListenerAdapter<BytesMut, BytesMut> for MessageCreateExample {
 
     // This overrides the method called write in the ListenerAdapter trait
     // It handles every message sent by the next listener, this one passes it on to the socket unchanged
-    async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+    async fn write(
+        &mut self,
+        channel: &mut BufferedChannel<BytesMut, BytesMut>,
+        message: BytesMut,
+    ) -> io::Result<()> {
         channel.write(message)
     }
 }
 
 fn main() -> io::Result<()> {
     // The address to connect to and the message to send, both can be provided from the command line
-    let address = env::args().nth(1).unwrap_or_else(|| String::from("127.0.0.1:8080"));
+    let address = env::args()
+        .nth(1)
+        .unwrap_or_else(|| String::from("127.0.0.1:8080"));
     let content = env::args().nth(2).unwrap_or_else(|| String::from("ping"));
 
     // To start the socket manager, you have to use the DefaultSocketManagerBuilder.

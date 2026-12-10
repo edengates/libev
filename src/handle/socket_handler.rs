@@ -31,7 +31,11 @@ pub trait SocketHandler {
     fn on_registered(&mut self, manager: &mut ScheduledExecutorService) -> io::Result<bool>;
 
     /// Called when an operation of this handler has completed.
-    fn handle(&mut self, manager: &mut ScheduledExecutorService, completion: Completion) -> io::Result<bool>;
+    fn handle(
+        &mut self,
+        manager: &mut ScheduledExecutorService,
+        completion: Completion,
+    ) -> io::Result<bool>;
 
     /// Called when this handler may have work to do, for example after an action has been run on its channel.
     ///

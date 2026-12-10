@@ -23,7 +23,9 @@ use crate::requests::BufferedSink;
 use crate::utils::Buffer;
 use crate::utils::concurrent::ScheduledThreadPoolExecutor;
 use crate::utils::config::{SocketConfig, ThreadingConfig};
-use crate::utils::{EventManager, EventManagerProvider, EventManagerProxy, EventQueue, InterfacedEventManager};
+use crate::utils::{
+    EventManager, EventManagerProvider, EventManagerProxy, EventQueue, InterfacedEventManager,
+};
 use bytes::BytesMut;
 use std::any::Any;
 use std::cell::RefCell;
@@ -32,8 +34,16 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-type PipelineFactory<P> =
-    Arc<dyn Fn(&SocketManager, &Rc<RefCell<Buffer>>, &ThreadChannel<BytesMut, BytesMut>, &EventQueue<BytesMut>) -> P + Send + Sync>;
+type PipelineFactory<P> = Arc<
+    dyn Fn(
+            &SocketManager,
+            &Rc<RefCell<Buffer>>,
+            &ThreadChannel<BytesMut, BytesMut>,
+            &EventQueue<BytesMut>,
+        ) -> P
+        + Send
+        + Sync,
+>;
 
 /// Used to create new instances of [`SocketManager`].
 pub struct DefaultSocketManagerBuilder<P = Rc<BufferedSink>> {
@@ -327,10 +337,7 @@ impl<P: EventManager> DefaultSocketManagerBuilder<P> {
     /// Only change this pool if you know what you're doing.
     ///
     /// Default: the [`socket_pool`](Self::set_socket_pool)
-    pub fn set_worker_pool(
-        mut self,
-        worker_pool: ScheduledThreadPoolExecutor,
-    ) -> Self {
+    pub fn set_worker_pool(mut self, worker_pool: ScheduledThreadPoolExecutor) -> Self {
         self.worker_pool = Some(worker_pool);
         self
     }
@@ -342,10 +349,7 @@ impl<P: EventManager> DefaultSocketManagerBuilder<P> {
     /// Default: Shared [`ScheduledThreadPoolExecutor`] with (`2 *` [`available_parallelism`]) shards.
     ///
     /// [`available_parallelism`]: std::thread::available_parallelism
-    pub fn set_socket_pool(
-        mut self,
-        socket_pool: ScheduledThreadPoolExecutor,
-    ) -> Self {
+    pub fn set_socket_pool(mut self, socket_pool: ScheduledThreadPoolExecutor) -> Self {
         self.socket_pool = Some(socket_pool);
         self
     }
@@ -353,7 +357,10 @@ impl<P: EventManager> DefaultSocketManagerBuilder<P> {
     /// Adds the listener to the list of listeners that will be used to populate the [`SocketManager`] object.
     ///
     /// Every channel uses its own clone of the listener. Listeners are called in the order they are added.
-    pub fn add_event_listener<L, O, E>(self, listener: L) -> DefaultSocketManagerBuilder<InterfacedEventManager<P, L, O, E>>
+    pub fn add_event_listener<L, O, E>(
+        self,
+        listener: L,
+    ) -> DefaultSocketManagerBuilder<InterfacedEventManager<P, L, O, E>>
     where
         L: ListenerAdapter<P::Output, O, E> + Clone + Sync + 'static,
         O: Any + Send,
@@ -366,7 +373,10 @@ impl<P: EventManager> DefaultSocketManagerBuilder<P> {
     ///
     /// On channel creation the provider must return a listener, which will be used, along all other listeners, to
     /// populate the listeners of that channel.
-    pub fn add_event_listener_provider<F, L, O, E>(self, provider: F) -> DefaultSocketManagerBuilder<InterfacedEventManager<P, L, O, E>>
+    pub fn add_event_listener_provider<F, L, O, E>(
+        self,
+        provider: F,
+    ) -> DefaultSocketManagerBuilder<InterfacedEventManager<P, L, O, E>>
     where
         F: Fn() -> L + Send + Sync + 'static,
         L: ListenerAdapter<P::Output, O, E> + 'static,
@@ -374,10 +384,18 @@ impl<P: EventManager> DefaultSocketManagerBuilder<P> {
         E: ?Sized + Sealed,
     {
         let factory = Arc::clone(&self.factory);
-        self.set_factory(Arc::new(move |socket_manager, buffer, thread_channel, inbound| {
-            let lower = factory(socket_manager, buffer, thread_channel, inbound);
-            InterfacedEventManager::new(lower, provider(), socket_manager, buffer, thread_channel)
-        }))
+        self.set_factory(Arc::new(
+            move |socket_manager, buffer, thread_channel, inbound| {
+                let lower = factory(socket_manager, buffer, thread_channel, inbound);
+                InterfacedEventManager::new(
+                    lower,
+                    provider(),
+                    socket_manager,
+                    buffer,
+                    thread_channel,
+                )
+            },
+        ))
     }
 
     fn set_factory<Q>(self, factory: PipelineFactory<Q>) -> DefaultSocketManagerBuilder<Q> {
@@ -421,9 +439,15 @@ impl<P: EventManager> DefaultSocketManagerBuilder<P> {
             return Err(io::ErrorKind::InvalidInput.into());
         }
         let factory = self.factory;
-        let provider: EventManagerProvider = Arc::new(move |socket_manager, buffer, thread_channel, inbound| {
-            Rc::new(RefCell::new(factory(socket_manager, buffer, thread_channel, inbound))) as Rc<dyn EventManagerProxy>
-        });
+        let provider: EventManagerProvider =
+            Arc::new(move |socket_manager, buffer, thread_channel, inbound| {
+                Rc::new(RefCell::new(factory(
+                    socket_manager,
+                    buffer,
+                    thread_channel,
+                    inbound,
+                ))) as Rc<dyn EventManagerProxy>
+            });
         let socket_pool = match self.socket_pool {
             Some(socket_pool) => socket_pool,
             None => ScheduledThreadPoolExecutor::new(0, 64)?,
@@ -445,9 +469,16 @@ impl<P: EventManager> DefaultSocketManagerBuilder<P> {
             is_power_suppressed_enabled: self.is_power_suppressed_enabled,
         };
         #[cfg(windows)]
-        for shard in threading_config.socket_pool().shards().iter().chain(threading_config.worker_pool().shards()) {
+        for shard in threading_config
+            .socket_pool()
+            .shards()
+            .iter()
+            .chain(threading_config.worker_pool().shards())
+        {
             let is_power_suppressed_enabled = threading_config.is_power_suppressed_enabled();
-            shard.execute(move || crate::handle::set_power_suppressed(is_power_suppressed_enabled))?;
+            shard.execute(move || {
+                crate::handle::set_power_suppressed(is_power_suppressed_enabled)
+            })?;
         }
         let socket_config = SocketConfig {
             tcp_no_delay: self.tcp_no_delay,
@@ -460,6 +491,10 @@ impl<P: EventManager> DefaultSocketManagerBuilder<P> {
             is_fallback_enabled: self.is_fallback_enabled,
             timeout: self.timeout,
         };
-        Ok(SocketManager::new(threading_config, socket_config, provider))
+        Ok(SocketManager::new(
+            threading_config,
+            socket_config,
+            provider,
+        ))
     }
 }

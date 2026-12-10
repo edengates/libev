@@ -15,10 +15,10 @@
  */
 
 //! Interactions between the listeners of a channel, such as the requests to write, send or close it.
-pub mod sockactions;
 mod buffered_sink;
 mod command;
+pub mod sockactions;
 mod write_completion;
-pub use write_completion::WriteCompletion;
 pub(crate) use buffered_sink::BufferedSink;
 pub(crate) use command::{Command, CommandQueue, Parent, send};
+pub use write_completion::WriteCompletion;

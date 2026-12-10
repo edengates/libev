@@ -73,8 +73,8 @@ impl SocketHandler for ServerSocketChannel {
         completion: Completion,
     ) -> io::Result<bool> {
         self.queued -= 1;
-        if let Ok(stream) =
-            Event::from_completion(completion).and_then(|mut packet| socket::accepted(&self.listener, &mut packet))
+        if let Ok(stream) = Event::from_completion(completion)
+            .and_then(|mut packet| socket::accepted(&self.listener, &mut packet))
         {
             let socket_manager = self.socket_manager.clone();
             self.socket_manager

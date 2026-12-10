@@ -36,7 +36,9 @@ pub use map_object_action::MapObjectAction;
 mod zip_object_action;
 pub use zip_object_action::ZipObjectAction;
 
-pub(crate) fn catcher<V, C: FnOnce(V)>(callback: &Rc<Cell<Option<C>>>) -> impl FnOnce(V) + use<V, C> {
+pub(crate) fn catcher<V, C: FnOnce(V)>(
+    callback: &Rc<Cell<Option<C>>>,
+) -> impl FnOnce(V) + use<V, C> {
     let callback = Rc::clone(callback);
     move |value| {
         if let Some(callback) = callback.take() {

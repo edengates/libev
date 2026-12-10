@@ -138,7 +138,10 @@ impl Event {
                 call(&[buffer], &mut self.overlapped)
             }
             _ => {
-                let mut chunks = [WSABUF { len: 0, buf: ptr::null_mut() }; 16];
+                let mut chunks = [WSABUF {
+                    len: 0,
+                    buf: ptr::null_mut(),
+                }; 16];
                 let mut heap = Vec::new();
                 let count = self.buffers.len();
                 let buffers = self.buffers.iter_mut().map(|buffer| WSABUF {
@@ -190,8 +193,7 @@ mod tests {
 
     #[test]
     fn advance() {
-        let mut packet =
-            Event::wrap(vec![BytesMut::from(&b"pi"[..]), BytesMut::from(&b"ng"[..])]);
+        let mut packet = Event::wrap(vec![BytesMut::from(&b"pi"[..]), BytesMut::from(&b"ng"[..])]);
         packet.length = 3;
         assert!(packet.advance());
         assert_eq!(&packet.buffer()[..], b"g");

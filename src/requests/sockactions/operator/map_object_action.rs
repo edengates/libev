@@ -54,7 +54,8 @@ where
         F: FnOnce(io::Error) + 'static,
     {
         let function = self.function;
-        self.action.queue(move |result| success(function(result)), failure)
+        self.action
+            .queue(move |result| success(function(result)), failure)
     }
 }
 
@@ -78,8 +79,14 @@ mod tests {
         let action = CompletedSocketAction { result: Ok(2) }.map(|value| value * 10);
         assert_eq!(action.complete().unwrap(), 20);
 
-        let action = CompletedSocketAction { result: Err(io::ErrorKind::BrokenPipe.into()) }.map(|value| value * 10);
-        assert_eq!(action.complete().unwrap_err().kind(), io::ErrorKind::BrokenPipe);
+        let action = CompletedSocketAction {
+            result: Err(io::ErrorKind::BrokenPipe.into()),
+        }
+        .map(|value| value * 10);
+        assert_eq!(
+            action.complete().unwrap_err().kind(),
+            io::ErrorKind::BrokenPipe
+        );
     }
 
     #[test]
@@ -92,10 +99,12 @@ mod tests {
         assert_eq!(*received.borrow(), ["2"]);
 
         let (failed, on_failure) = recorder();
-        CompletedSocketAction { result: Err(io::ErrorKind::BrokenPipe.into()) }
-            .map(|value| value.to_string())
-            .queue(|_| panic!(), move |error| on_failure(error.kind()))
-            .unwrap();
+        CompletedSocketAction {
+            result: Err(io::ErrorKind::BrokenPipe.into()),
+        }
+        .map(|value| value.to_string())
+        .queue(|_| panic!(), move |error| on_failure(error.kind()))
+        .unwrap();
         assert_eq!(*failed.borrow(), [io::ErrorKind::BrokenPipe]);
     }
 }

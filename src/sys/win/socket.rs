@@ -24,8 +24,8 @@ use std::ptr;
 use std::slice;
 use std::time::Duration;
 use windows_sys::Win32::Networking::WinSock::{
-    SOCKET, SOCKET_ERROR, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, SO_UPDATE_ACCEPT_CONTEXT, SO_UPDATE_CONNECT_CONTEXT,
-    WSAGetLastError, setsockopt,
+    SO_EXCLUSIVEADDRUSE, SO_UPDATE_ACCEPT_CONTEXT, SO_UPDATE_CONNECT_CONTEXT, SOCKET, SOCKET_ERROR,
+    SOL_SOCKET, WSAGetLastError, setsockopt,
 };
 
 pub(crate) fn somaxconn() -> i32 {
@@ -58,7 +58,11 @@ pub(crate) fn client(address: &SocketAddr) -> io::Result<TcpStream> {
 
 pub(crate) fn accepted(listener: &TcpListener, packet: &mut Event) -> io::Result<TcpStream> {
     let socket = packet.take_socket().ok_or(io::ErrorKind::InvalidInput)?;
-    set_option(&socket, SO_UPDATE_ACCEPT_CONTEXT, Some(&(listener.as_raw_socket() as SOCKET)))?;
+    set_option(
+        &socket,
+        SO_UPDATE_ACCEPT_CONTEXT,
+        Some(&(listener.as_raw_socket() as SOCKET)),
+    )?;
     Ok(TcpStream::from(socket))
 }
 
@@ -73,7 +77,15 @@ fn set_option<T>(socket: &impl AsRawSocket, name: i32, value: Option<&T>) -> io:
     };
     // SAFETY: The socket is borrowed for the call, and the value is either null with the length `0`, or a `T` that is
     // valid for the length that is given.
-    let data = unsafe { setsockopt(socket.as_raw_socket() as SOCKET, SOL_SOCKET, name, value, length) };
+    let data = unsafe {
+        setsockopt(
+            socket.as_raw_socket() as SOCKET,
+            SOL_SOCKET,
+            name,
+            value,
+            length,
+        )
+    };
     if data == SOCKET_ERROR {
         Err(last_error())
     } else {
@@ -82,13 +94,19 @@ fn set_option<T>(socket: &impl AsRawSocket, name: i32, value: Option<&T>) -> io:
 }
 
 pub(crate) fn socket(ipv4: bool) -> io::Result<Socket> {
-    Socket::new(if ipv4 { Domain::IPV4 } else { Domain::IPV6 }, Type::STREAM, None)
+    Socket::new(
+        if ipv4 { Domain::IPV4 } else { Domain::IPV6 },
+        Type::STREAM,
+        None,
+    )
 }
 
 pub(crate) fn socket_address(address: &SocketAddr) -> BytesMut {
     let address = SockAddr::from(*address);
     // SAFETY: The address is initialized for its length, and it lives until the bytes are copied.
-    BytesMut::from(unsafe { slice::from_raw_parts(address.as_ptr().cast::<u8>(), address.len() as usize) })
+    BytesMut::from(unsafe {
+        slice::from_raw_parts(address.as_ptr().cast::<u8>(), address.len() as usize)
+    })
 }
 
 pub(crate) fn receive(stream: &TcpStream, buffer: &mut BytesMut) -> io::Result<usize> {
@@ -106,7 +124,13 @@ pub(crate) fn init(
     keep_alive: Option<Duration>,
     close_timeout: Option<Duration>,
 ) -> io::Result<()> {
-    super::option::init(stream, tcp_no_delay, is_keep_alive_enabled, keep_alive, close_timeout)?;
+    super::option::init(
+        stream,
+        tcp_no_delay,
+        is_keep_alive_enabled,
+        keep_alive,
+        close_timeout,
+    )?;
     stream.set_nonblocking(true)
 }
 
@@ -127,7 +151,10 @@ mod tests {
         let (mut server, _) = listener.accept().unwrap();
         super::init(&server, false, false, None, None).unwrap();
 
-        assert_eq!(server.read(&mut [0; 1]).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        assert_eq!(
+            server.read(&mut [0; 1]).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
     }
 
     #[test]
@@ -167,6 +194,9 @@ mod tests {
         assert_eq!(&buffer[..], b"hello world");
 
         drop(client);
-        assert_eq!(super::receive(&server, &mut BytesMut::with_capacity(4)).unwrap(), 0);
+        assert_eq!(
+            super::receive(&server, &mut BytesMut::with_capacity(4)).unwrap(),
+            0
+        );
     }
 }

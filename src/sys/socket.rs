@@ -51,7 +51,13 @@ pub(crate) fn somaxconn() -> i32 {
     let mut length = std::mem::size_of::<libc::c_int>();
     // SAFETY: The name is a C string, the old value is a `c_int` with its size in `length`, and no new value is given.
     let data = unsafe {
-        libc::sysctlbyname(name.as_ptr(), (&raw mut somaxconn).cast(), &mut length, std::ptr::null_mut(), 0)
+        libc::sysctlbyname(
+            name.as_ptr(),
+            (&raw mut somaxconn).cast(),
+            &mut length,
+            std::ptr::null_mut(),
+            0,
+        )
     };
     if data == 0 { somaxconn } else { 128 }
 }
@@ -96,7 +102,9 @@ pub(crate) fn connect(stream: &TcpStream, address: &SocketAddr) -> io::Result<bo
         match SockRef::from(stream).connect(&address) {
             Ok(()) => return Ok(true),
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-            Err(error) if error.raw_os_error() == Some(Errno::INPROGRESS.raw_os_error()) => return Ok(false),
+            Err(error) if error.raw_os_error() == Some(Errno::INPROGRESS.raw_os_error()) => {
+                return Ok(false);
+            }
             Err(error) => return Err(error),
         }
     }
@@ -155,8 +163,14 @@ mod tests {
     use std::time::Duration;
 
     fn await_ready(fd: &impl AsFd, events: PollFlags) {
-        let timeout = Timespec { tv_sec: 5, tv_nsec: 0 };
-        assert_eq!(poll(&mut [PollFd::new(fd, events)], Some(&timeout)).unwrap(), 1);
+        let timeout = Timespec {
+            tv_sec: 5,
+            tv_nsec: 0,
+        };
+        assert_eq!(
+            poll(&mut [PollFd::new(fd, events)], Some(&timeout)).unwrap(),
+            1
+        );
     }
 
     #[test]
@@ -166,7 +180,10 @@ mod tests {
         let (server, _) = listener.accept().unwrap();
         super::init(&server, false, true, Some(Duration::from_secs(60)), None).unwrap();
 
-        assert_eq!(SockRef::from(&server).tcp_keepalive_time().unwrap(), Duration::from_secs(60));
+        assert_eq!(
+            SockRef::from(&server).tcp_keepalive_time().unwrap(),
+            Duration::from_secs(60)
+        );
     }
 
     #[test]
@@ -207,7 +224,10 @@ mod tests {
     #[test]
     fn accept() {
         let listener = super::listener(&"127.0.0.1:0".parse().unwrap(), 128, false, true).unwrap();
-        assert_eq!(super::accept(&listener).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        assert_eq!(
+            super::accept(&listener).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
         let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
         await_ready(&listener, PollFlags::IN);
         let server = super::accept(&listener).unwrap();
@@ -230,6 +250,9 @@ mod tests {
         assert_eq!(&buffer[..], b"hello world");
 
         drop(client);
-        assert_eq!(super::receive(&server, &mut BytesMut::with_capacity(4)).unwrap(), 0);
+        assert_eq!(
+            super::receive(&server, &mut BytesMut::with_capacity(4)).unwrap(),
+            0
+        );
     }
 }

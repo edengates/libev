@@ -28,8 +28,9 @@ use std::os::windows::io::AsRawSocket;
 use std::ptr;
 use std::sync::OnceLock;
 use windows_sys::Win32::Networking::WinSock::{
-    AcceptEx, LPFN_CONNECTEX, SIO_GET_EXTENSION_FUNCTION_POINTER, SOCKADDR_STORAGE, SOCKET, SOCKET_ERROR, WSABUF,
-    WSAGetLastError, WSAID_CONNECTEX, WSAIoctl, WSARecv, WSASend, WSA_IO_PENDING,
+    AcceptEx, LPFN_CONNECTEX, SIO_GET_EXTENSION_FUNCTION_POINTER, SOCKADDR_STORAGE, SOCKET,
+    SOCKET_ERROR, WSA_IO_PENDING, WSABUF, WSAGetLastError, WSAID_CONNECTEX, WSAIoctl, WSARecv,
+    WSASend,
 };
 use windows_sys::Win32::System::IO::{OVERLAPPED, OVERLAPPED_ENTRY};
 use windows_sys::core::GUID;
@@ -84,7 +85,11 @@ impl ScheduledExecutorService {
         data.map(|_| ())
     }
 
-    pub(crate) fn read<S: AsRawSocket>(&mut self, socket: &S, packet: Box<Event>) -> io::Result<()> {
+    pub(crate) fn read<S: AsRawSocket>(
+        &mut self,
+        socket: &S,
+        packet: Box<Event>,
+    ) -> io::Result<()> {
         self.submit(packet, Event::READ, |buffers, overlapped| {
             let mut flags = 0;
             // SAFETY: The buffer and the `overlapped` are inside of the boxed request, which is kept in `requests`
@@ -104,7 +109,11 @@ impl ScheduledExecutorService {
         })
     }
 
-    pub(crate) fn write<S: AsRawSocket>(&mut self, socket: &S, packet: Box<Event>) -> io::Result<()> {
+    pub(crate) fn write<S: AsRawSocket>(
+        &mut self,
+        socket: &S,
+        packet: Box<Event>,
+    ) -> io::Result<()> {
         // SAFETY: The same as for `WSARecv` above: the buffers and the `overlapped` stay in the boxed request until the
         // operation has completed.
         self.submit(packet, Event::WRITE, |buffers, overlapped| unsafe {
@@ -214,7 +223,9 @@ impl ScheduledExecutorService {
         // SAFETY: The pointer comes from `Box::into_raw` above and this is the only place that takes it back, as the
         // branch above returned. It is the same allocation, so the `overlapped` that the system refers to does not move.
         let mut request: Box<dyn Request> = unsafe { Box::from_raw(request) };
-        self.array.requests.insert(request.overlapped() as usize, request);
+        self.array
+            .requests
+            .insert(request.overlapped() as usize, request);
         Ok(())
     }
 
@@ -227,7 +238,9 @@ impl ScheduledExecutorService {
             return;
         };
         let completion = Completion::new(request, entry.dwNumberOfBytesTransferred as usize);
-        self.handle_event(entry.lpCompletionKey, |handle, manager| handle.handle(manager, completion).unwrap_or(false));
+        self.handle_event(entry.lpCompletionKey, |handle, manager| {
+            handle.handle(manager, completion).unwrap_or(false)
+        });
     }
 
     /// Closes all handlers and waits for the operations that are still pending.
@@ -302,7 +315,7 @@ mod tests {
     use std::thread;
     use std::time::Duration;
     use windows_sys::Win32::Networking::WinSock::{
-        AF_INET, IPPROTO_TCP, SOCK_STREAM, WSASocketW, WSA_FLAG_OVERLAPPED,
+        AF_INET, IPPROTO_TCP, SOCK_STREAM, WSA_FLAG_OVERLAPPED, WSASocketW,
     };
     use windows_sys::Win32::System::IO::OVERLAPPED_ENTRY;
 
@@ -312,12 +325,20 @@ mod tests {
     impl EventListener<BytesMut, BytesMut> for GenericEventAdapter {}
 
     impl ListenerAdapter<BytesMut, BytesMut> for GenericEventAdapter {
-        async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        async fn on_message_received(
+            &mut self,
+            channel: &mut BufferedChannel<BytesMut, BytesMut>,
+            message: BytesMut,
+        ) -> io::Result<()> {
             channel.on_message_received(message);
             Ok(())
         }
 
-        async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        async fn write(
+            &mut self,
+            channel: &mut BufferedChannel<BytesMut, BytesMut>,
+            message: BytesMut,
+        ) -> io::Result<()> {
             channel.write(message)
         }
     }
@@ -356,8 +377,15 @@ mod tests {
         let mut entries: [OVERLAPPED_ENTRY; 4] = unsafe { mem::zeroed() };
         assert_eq!(manager.port.poll(&mut entries, 1000)?, 1);
         assert_eq!(entries[0].lpCompletionKey, 2);
-        let request = manager.array.requests.remove(&(entries[0].lpOverlapped as usize)).unwrap();
-        Event::from_completion(Completion::new(request, entries[0].dwNumberOfBytesTransferred as usize))
+        let request = manager
+            .array
+            .requests
+            .remove(&(entries[0].lpOverlapped as usize))
+            .unwrap();
+        Event::from_completion(Completion::new(
+            request,
+            entries[0].dwNumberOfBytesTransferred as usize,
+        ))
     }
 
     #[test]
@@ -466,12 +494,21 @@ mod tests {
         listener();
         // SAFETY: The arguments are plain values, and there is no protocol information.
         let socket = unsafe {
-            WSASocketW(AF_INET as i32, SOCK_STREAM, IPPROTO_TCP, ptr::null(), 0, WSA_FLAG_OVERLAPPED)
+            WSASocketW(
+                AF_INET as i32,
+                SOCK_STREAM,
+                IPPROTO_TCP,
+                ptr::null(),
+                0,
+                WSA_FLAG_OVERLAPPED,
+            )
         };
         // SAFETY: The socket was just created by the call above, and nothing else owns it.
         let unbound = unsafe { TcpListener::from_raw_socket(socket as RawSocket) };
         let mut manager = manager();
-        manager.register(Box::new(ServerSocketChannel::new(unbound, socket_manager))).unwrap();
+        manager
+            .register(Box::new(ServerSocketChannel::new(unbound, socket_manager)))
+            .unwrap();
 
         for expected in [40, 80, 100, 100] {
             let delay = Duration::from_millis(manager.queue.timeout() as u64);
@@ -484,11 +521,17 @@ mod tests {
 
     #[test]
     fn connect_timeout() {
-        let socket_manager = socket_manager(|builder| builder.set_connect_timeout(Duration::from_millis(50)));
+        let socket_manager =
+            socket_manager(|builder| builder.set_connect_timeout(Duration::from_millis(50)));
         let address = listener().local_addr().unwrap();
         let mut manager = manager();
         let connection = CompletableFuture::new();
-        let channel = SocketChannel::connect(socket::client(&address).unwrap(), address, socket_manager, connection.clone());
+        let channel = SocketChannel::connect(
+            socket::client(&address).unwrap(),
+            address,
+            socket_manager,
+            connection.clone(),
+        );
         manager.register(Box::new(channel)).unwrap();
         assert_eq!(manager.sockets.len(), 1);
         assert_eq!(connection.outcome(), None);
@@ -496,6 +539,9 @@ mod tests {
         thread::sleep(Duration::from_millis(60));
         manager.execute();
         assert!(manager.sockets.is_empty());
-        assert_eq!(connection.outcome(), Some(Outcome::Failure(io::ErrorKind::TimedOut)));
+        assert_eq!(
+            connection.outcome(),
+            Some(Outcome::Failure(io::ErrorKind::TimedOut))
+        );
     }
 }

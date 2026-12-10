@@ -77,11 +77,18 @@ mod tests {
         let action = completed(Ok(2)).flat_map(|value| completed(Ok(value * 10)));
         assert_eq!(action.complete().unwrap(), 20);
 
-        let action = completed(Err(io::ErrorKind::BrokenPipe.into())).flat_map(|value| completed(Ok(value * 10)));
-        assert_eq!(action.complete().unwrap_err().kind(), io::ErrorKind::BrokenPipe);
+        let action = completed(Err(io::ErrorKind::BrokenPipe.into()))
+            .flat_map(|value| completed(Ok(value * 10)));
+        assert_eq!(
+            action.complete().unwrap_err().kind(),
+            io::ErrorKind::BrokenPipe
+        );
 
         let action = completed(Ok(2)).flat_map(|_| completed(Err(io::ErrorKind::TimedOut.into())));
-        assert_eq!(action.complete().unwrap_err().kind(), io::ErrorKind::TimedOut);
+        assert_eq!(
+            action.complete().unwrap_err().kind(),
+            io::ErrorKind::TimedOut
+        );
     }
 
     #[test]
@@ -94,8 +101,16 @@ mod tests {
         assert_eq!(*received.borrow(), [20]);
 
         for (first, second, expected) in [
-            (Err(io::ErrorKind::BrokenPipe), Ok(()), io::ErrorKind::BrokenPipe),
-            (Ok(()), Err(io::ErrorKind::TimedOut), io::ErrorKind::TimedOut),
+            (
+                Err(io::ErrorKind::BrokenPipe),
+                Ok(()),
+                io::ErrorKind::BrokenPipe,
+            ),
+            (
+                Ok(()),
+                Err(io::ErrorKind::TimedOut),
+                io::ErrorKind::TimedOut,
+            ),
         ] {
             let (failed, on_failure) = recorder();
             completed(first.map(|_| 2).map_err(io::Error::from))

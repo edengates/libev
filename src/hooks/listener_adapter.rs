@@ -36,7 +36,9 @@ use std::io;
 /// [`on_message_received`]: Self::on_message_received
 /// [`write`]: Self::write
 #[allow(async_fn_in_trait)]
-pub trait ListenerAdapter<I: Any + Send, O: Any + Send, E: ?Sized + Sealed = dyn GenericEvent>: EventListener<I, O, E> + Send {
+pub trait ListenerAdapter<I: Any + Send, O: Any + Send, E: ?Sized + Sealed = dyn GenericEvent>:
+    EventListener<I, O, E> + Send
+{
     /// Handles the [`ChannelReadyEvent`], which indicates that the channel is ready to be used.
     ///
     /// [`ChannelReadyEvent`]: crate::events::channel::ChannelReadyEvent
@@ -48,13 +50,20 @@ pub trait ListenerAdapter<I: Any + Send, O: Any + Send, E: ?Sized + Sealed = dyn
     /// Handles the [`MessageReceivedEvent`], which indicates that a message was received in the channel.
     ///
     /// [`MessageReceivedEvent`]: crate::events::message::MessageReceivedEvent
-    async fn on_message_received(&mut self, channel: &mut BufferedChannel<O, I>, message: I) -> io::Result<()>;
+    async fn on_message_received(
+        &mut self,
+        channel: &mut BufferedChannel<O, I>,
+        message: I,
+    ) -> io::Result<()>;
 
     /// Handles the [`ChannelDisconnectEvent`], which indicates that the channel has been disconnected from the remote
     /// side.
     ///
     /// [`ChannelDisconnectEvent`]: crate::events::channel::ChannelDisconnectEvent
-    async fn on_channel_disconnect(&mut self, channel: &mut BufferedChannel<O, I>) -> io::Result<()> {
+    async fn on_channel_disconnect(
+        &mut self,
+        channel: &mut BufferedChannel<O, I>,
+    ) -> io::Result<()> {
         channel.on_channel_disconnect();
         Ok(())
     }
@@ -64,7 +73,10 @@ pub trait ListenerAdapter<I: Any + Send, O: Any + Send, E: ?Sized + Sealed = dyn
     /// The new slow mode is returned by [`BufferedChannel::is_locked`].
     ///
     /// [`ChannelUpdateSlowmodeEvent`]: crate::events::channel::update::ChannelUpdateSlowmodeEvent
-    async fn on_channel_update_slowmode(&mut self, channel: &mut BufferedChannel<O, I>) -> io::Result<()> {
+    async fn on_channel_update_slowmode(
+        &mut self,
+        channel: &mut BufferedChannel<O, I>,
+    ) -> io::Result<()> {
         channel.on_channel_update_slowmode();
         Ok(())
     }

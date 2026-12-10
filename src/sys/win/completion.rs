@@ -17,8 +17,9 @@
 use crate::handle::Request;
 use std::io;
 use windows_sys::Win32::Foundation::{
-    ERROR_CONNECTION_ABORTED, ERROR_CONNECTION_REFUSED, ERROR_HOST_UNREACHABLE, ERROR_NETNAME_DELETED,
-    ERROR_NETWORK_UNREACHABLE, ERROR_PORT_UNREACHABLE, ERROR_SEM_TIMEOUT, NTSTATUS, RtlNtStatusToDosError,
+    ERROR_CONNECTION_ABORTED, ERROR_CONNECTION_REFUSED, ERROR_HOST_UNREACHABLE,
+    ERROR_NETNAME_DELETED, ERROR_NETWORK_UNREACHABLE, ERROR_PORT_UNREACHABLE, ERROR_SEM_TIMEOUT,
+    NTSTATUS, RtlNtStatusToDosError,
 };
 
 /// The error of a code that the status of a completion has, with the kind that tells what happened.
@@ -37,7 +38,11 @@ fn dos_error(code: u32) -> io::Error {
         ERROR_SEM_TIMEOUT => io::ErrorKind::TimedOut,
         _ => return error,
     };
-    if error.kind() == kind { error } else { io::Error::new(kind, error) }
+    if error.kind() == kind {
+        error
+    } else {
+        io::Error::new(kind, error)
+    }
 }
 
 /// An operation that has completed, together with the [`Request`] that was submitted for it.
@@ -53,7 +58,11 @@ impl Completion {
         let status = unsafe { (*request.overlapped()).Internal } as NTSTATUS;
         // SAFETY: It only converts the integer that it is given.
         let error = (status != 0).then(|| dos_error(unsafe { RtlNtStatusToDosError(status) }));
-        Self { request, transferred, error }
+        Self {
+            request,
+            transferred,
+            error,
+        }
     }
 
     /// The number of bytes that the operation has transferred.
@@ -110,6 +119,12 @@ mod tests {
         }
         // The codes that the standard library knows are left as they are
         let error = dos_error(ERROR_ACCESS_DENIED);
-        assert_eq!((error.kind(), error.raw_os_error()), (io::ErrorKind::PermissionDenied, Some(ERROR_ACCESS_DENIED as i32)));
+        assert_eq!(
+            (error.kind(), error.raw_os_error()),
+            (
+                io::ErrorKind::PermissionDenied,
+                Some(ERROR_ACCESS_DENIED as i32)
+            )
+        );
     }
 }

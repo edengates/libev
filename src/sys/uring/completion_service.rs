@@ -68,7 +68,9 @@ impl CompletionService {
         }
         let (ring, is_deferred) = match builder.build(entries) {
             Ok(ring) => (ring, true),
-            Err(error) if error.kind() == io::ErrorKind::InvalidInput => (IoUring::new(entries)?, false),
+            Err(error) if error.kind() == io::ErrorKind::InvalidInput => {
+                (IoUring::new(entries)?, false)
+            }
             Err(error) => return Err(error),
         };
         probe(&ring.submitter())?;
@@ -107,19 +109,34 @@ impl CompletionService {
         }
     }
 
-    pub(crate) fn poll<F: FnMut(i32, u32, u64)>(&self, timeout: u32, mut callback: F) -> io::Result<usize> {
+    pub(crate) fn poll<F: FnMut(i32, u32, u64)>(
+        &self,
+        timeout: u32,
+        mut callback: F,
+    ) -> io::Result<usize> {
         // SAFETY: The thread of the executor is the only one that reads the completion queue, and this queue is gone
         // before `process` creates the next one.
         if unsafe { self.ring.completion_shared() }.is_empty() {
             if !self.is_reading.swap(true, Ordering::Relaxed) {
                 let event_value = self.event_value.get().cast::<u8>();
-                let read = opcode::Read::new(types::Fd(self.event_fd.as_raw_fd()), event_value, mem::size_of::<u64>() as u32);
+                let read = opcode::Read::new(
+                    types::Fd(self.event_fd.as_raw_fd()),
+                    event_value,
+                    mem::size_of::<u64>() as u32,
+                );
                 self.enqueue_sqe(read.build().user_data(EVENTFD_TOKEN))?;
             }
             let delay = Duration::from_millis(timeout as u64);
-            let timespec = types::Timespec::new().sec(delay.as_secs()).nsec(delay.subsec_nanos());
+            let timespec = types::Timespec::new()
+                .sec(delay.as_secs())
+                .nsec(delay.subsec_nanos());
             if timeout != u32::MAX {
-                self.enqueue_sqe(opcode::Timeout::new(&timespec).count(1).build().user_data(RINGFD_TOKEN))?;
+                self.enqueue_sqe(
+                    opcode::Timeout::new(&timespec)
+                        .count(1)
+                        .build()
+                        .user_data(RINGFD_TOKEN),
+                )?;
             }
             self.submit_and_wait(1)?;
         } else {
@@ -129,7 +146,11 @@ impl CompletionService {
         self.process(|res, flags, user_data| match user_data {
             EVENTFD_TOKEN => {
                 self.is_reading.store(false, Ordering::Relaxed);
-                let id = if self.is_shutdown.load(Ordering::Acquire) { SHUTDOWN } else { DISPATCH };
+                let id = if self.is_shutdown.load(Ordering::Acquire) {
+                    SHUTDOWN
+                } else {
+                    DISPATCH
+                };
                 callback(res, flags, id as u64);
                 count += 1;
             }
@@ -150,7 +171,8 @@ impl CompletionService {
         }
         // SAFETY: The same as above. The `sqe` only refers to memory that the caller keeps alive until its completion
         // is read.
-        unsafe { self.ring.submission_shared().push(&sqe) }.map_err(|_| io::ErrorKind::WouldBlock.into())
+        unsafe { self.ring.submission_shared().push(&sqe) }
+            .map_err(|_| io::ErrorKind::WouldBlock.into())
     }
 
     pub(crate) fn submit(&self) -> io::Result<usize> {
@@ -189,7 +211,10 @@ impl Drop for CompletionService {
         if self.is_reading.load(Ordering::Relaxed) && self.wakeup(DISPATCH).is_ok() {
             while self.is_reading.load(Ordering::Relaxed) {
                 if self.submit_and_wait(1).is_err() {
-                    mem::forget(mem::replace(&mut self.event_value, Box::new(UnsafeCell::new(0))));
+                    mem::forget(mem::replace(
+                        &mut self.event_value,
+                        Box::new(UnsafeCell::new(0)),
+                    ));
                     break;
                 }
                 self.process(|_, _, user_data| {
@@ -203,7 +228,8 @@ impl Drop for CompletionService {
 }
 
 fn probe(submitter: &Submitter<'_>) -> io::Result<()> {
-    let layout = Layout::from_size_align(mem::size_of::<BufRingEntry>(), 4096).map_err(|_| io::ErrorKind::InvalidInput)?;
+    let layout = Layout::from_size_align(mem::size_of::<BufRingEntry>(), 4096)
+        .map_err(|_| io::ErrorKind::InvalidInput)?;
     // SAFETY: The size of the layout is not zero, it is the size of one `BufRingEntry`.
     let ring = unsafe { alloc::alloc_zeroed(layout) };
     if ring.is_null() {
@@ -238,15 +264,20 @@ pub struct BufferRing {
 }
 
 impl BufferRing {
-    pub(crate) fn new(port: &Arc<handle::CompletionService>, entries: u16, buffer_size: usize) -> io::Result<Self> {
+    pub(crate) fn new(
+        port: &Arc<handle::CompletionService>,
+        entries: u16,
+        buffer_size: usize,
+    ) -> io::Result<Self> {
         let handle::CompletionService::IoUring(uring) = &**port else {
             return Err(io::ErrorKind::Unsupported.into());
         };
         if entries == 0 {
             return Err(io::ErrorKind::InvalidInput.into());
         }
-        let layout = Layout::from_size_align(entries as usize * mem::size_of::<BufRingEntry>(), 4096)
-            .map_err(|_| io::ErrorKind::InvalidInput)?;
+        let layout =
+            Layout::from_size_align(entries as usize * mem::size_of::<BufRingEntry>(), 4096)
+                .map_err(|_| io::ErrorKind::InvalidInput)?;
         // SAFETY: The size of the layout is not zero, as the `entries` is not.
         let ring = unsafe { alloc::alloc_zeroed(layout) }.cast::<BufRingEntry>();
         if ring.is_null() {
@@ -254,7 +285,11 @@ impl BufferRing {
         }
         // SAFETY: The memory is zeroed, aligned to a page and has room for the `entries` that are registered, and it
         // is only freed once it is unregistered, see `drop`.
-        if let Err(error) = unsafe { uring.submitter().register_buf_ring_with_flags(ring as u64, entries, 0, 0) } {
+        if let Err(error) = unsafe {
+            uring
+                .submitter()
+                .register_buf_ring_with_flags(ring as u64, entries, 0, 0)
+        } {
             // SAFETY: The ring was allocated above with this layout, and the registration failed, so the kernel does
             // not refer to it.
             unsafe { alloc::dealloc(ring.cast(), layout) };
@@ -332,7 +367,9 @@ mod tests {
     use std::time::Instant;
 
     fn nop(manager: &CompletionService, user_data: u64) {
-        manager.enqueue_sqe(opcode::Nop::new().build().user_data(user_data)).unwrap();
+        manager
+            .enqueue_sqe(opcode::Nop::new().build().user_data(user_data))
+            .unwrap();
     }
 
     #[test]
@@ -367,11 +404,15 @@ mod tests {
             scope.spawn(|| manager.wakeup(DISPATCH).unwrap());
         });
         let mut entries = Vec::new();
-        manager.poll(1000, |_, _, user_data| entries.push(user_data)).unwrap();
+        manager
+            .poll(1000, |_, _, user_data| entries.push(user_data))
+            .unwrap();
         assert_eq!(entries, [DISPATCH as u64]);
 
         manager.wakeup(SHUTDOWN).unwrap();
-        manager.poll(1000, |_, _, user_data| entries.push(user_data)).unwrap();
+        manager
+            .poll(1000, |_, _, user_data| entries.push(user_data))
+            .unwrap();
         assert_eq!(entries, [DISPATCH as u64, SHUTDOWN as u64]);
     }
 
@@ -384,19 +425,33 @@ mod tests {
 
         nop(&manager, 7);
         let mut entries = Vec::new();
-        manager.poll(1000, |res, _, user_data| entries.push((user_data, res))).unwrap();
+        manager
+            .poll(1000, |res, _, user_data| entries.push((user_data, res)))
+            .unwrap();
         assert_eq!(entries, [(7, 0)]);
     }
 
     fn receive(manager: &CompletionService, buffer_ring: &BufferRing, stream: &TcpStream) {
-        let recv = opcode::Recv::new(types::Fd(stream.as_raw_fd()), ptr::null_mut(), 0).buf_group(buffer_ring.group());
-        manager.enqueue_sqe(recv.build().flags(squeue::Flags::BUFFER_SELECT).user_data(5)).unwrap();
+        let recv = opcode::Recv::new(types::Fd(stream.as_raw_fd()), ptr::null_mut(), 0)
+            .buf_group(buffer_ring.group());
+        manager
+            .enqueue_sqe(
+                recv.build()
+                    .flags(squeue::Flags::BUFFER_SELECT)
+                    .user_data(5),
+            )
+            .unwrap();
     }
 
     #[test]
     fn buffer_ring_without_entries() {
         let port = Arc::new(CompletionService::new_factory()(8).unwrap());
-        assert_eq!(BufferRing::new(&port, 0, 16).err().map(|error| error.kind()), Some(io::ErrorKind::InvalidInput));
+        assert_eq!(
+            BufferRing::new(&port, 0, 16)
+                .err()
+                .map(|error| error.kind()),
+            Some(io::ErrorKind::InvalidInput)
+        );
     }
 
     #[test]
@@ -416,11 +471,17 @@ mod tests {
             receive(manager, &buffer_ring, &server);
             let mut entries = Vec::new();
             while entries.is_empty() {
-                manager.poll(1000, |res, flags, user_data| entries.push((res, flags, user_data))).unwrap();
+                manager
+                    .poll(1000, |res, flags, user_data| {
+                        entries.push((res, flags, user_data))
+                    })
+                    .unwrap();
             }
             let (res, flags, user_data) = entries[0];
             assert_eq!(user_data, 5);
-            let buffer = buffer_ring.use_buffer(cqueue::buffer_select(flags).unwrap(), res as usize).unwrap();
+            let buffer = buffer_ring
+                .use_buffer(cqueue::buffer_select(flags).unwrap(), res as usize)
+                .unwrap();
             assert_eq!(&buffer[..], &message[..message.len().min(16)]);
             if message.len() > 16 {
                 let mut rest = [0; 3];

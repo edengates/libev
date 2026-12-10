@@ -15,13 +15,16 @@
  */
 
 //! The IO handlers of each platform.
-#[cfg_attr(any(target_os = "linux", target_os = "macos", target_os = "freebsd"), path = "../sys/native.rs")]
+#[cfg_attr(
+    any(target_os = "linux", target_os = "macos", target_os = "freebsd"),
+    path = "../sys/native.rs"
+)]
 #[cfg_attr(windows, path = "../sys/win/mod.rs")]
 mod platform;
-pub(crate) use platform::*;
-pub use platform::{BorrowedSocket, Completion, CompletionService, EventArray, event};
 #[cfg(windows)]
 pub use platform::set_power_suppressed;
+pub(crate) use platform::*;
+pub use platform::{BorrowedSocket, Completion, CompletionService, EventArray, event};
 
 #[cfg(any(windows, target_os = "linux"))]
 mod socket_channel_mixin;

@@ -59,11 +59,16 @@ where
         let data = Rc::new(RefCell::new((0..=other.len()).map(|_| None).collect()));
         let success = Rc::new(Cell::new(Some(success)));
         let failure = Rc::new(Cell::new(Some(failure)));
-        if let Err(error) = self.action.queue(done(0, &data, &success), fail(&success, &failure)) {
+        if let Err(error) = self
+            .action
+            .queue(done(0, &data, &success), fail(&success, &failure))
+        {
             fail(&success, &failure)(error);
         }
         for (index, action) in other.into_iter().enumerate() {
-            if let Err(error) = action.queue(done(index + 1, &data, &success), fail(&success, &failure)) {
+            if let Err(error) =
+                action.queue(done(index + 1, &data, &success), fail(&success, &failure))
+            {
                 fail(&success, &failure)(error);
             }
         }
@@ -110,13 +115,28 @@ mod tests {
         let action = completed(Ok(1)).zip([completed(Ok(2)), completed(Ok(3))]);
         assert_eq!(action.complete().unwrap(), [1, 2, 3]);
 
-        assert_eq!(completed(Ok(1)).zip(Vec::<CompletedSocketAction>::new()).complete().unwrap(), [1]);
+        assert_eq!(
+            completed(Ok(1))
+                .zip(Vec::<CompletedSocketAction>::new())
+                .complete()
+                .unwrap(),
+            [1]
+        );
 
         let action = completed(Err(io::ErrorKind::BrokenPipe.into())).zip([completed(Ok(2))]);
-        assert_eq!(action.complete().unwrap_err().kind(), io::ErrorKind::BrokenPipe);
+        assert_eq!(
+            action.complete().unwrap_err().kind(),
+            io::ErrorKind::BrokenPipe
+        );
 
-        let action = completed(Ok(1)).zip([completed(Ok(2)), completed(Err(io::ErrorKind::TimedOut.into()))]);
-        assert_eq!(action.complete().unwrap_err().kind(), io::ErrorKind::TimedOut);
+        let action = completed(Ok(1)).zip([
+            completed(Ok(2)),
+            completed(Err(io::ErrorKind::TimedOut.into())),
+        ]);
+        assert_eq!(
+            action.complete().unwrap_err().kind(),
+            io::ErrorKind::TimedOut
+        );
     }
 
     #[test]
@@ -129,9 +149,21 @@ mod tests {
         assert_eq!(*succeeded.borrow(), [[1, 2, 3]]);
 
         for (first, second, expected) in [
-            (Err(io::ErrorKind::BrokenPipe), Ok(()), io::ErrorKind::BrokenPipe),
-            (Ok(()), Err(io::ErrorKind::TimedOut), io::ErrorKind::TimedOut),
-            (Err(io::ErrorKind::BrokenPipe), Err(io::ErrorKind::TimedOut), io::ErrorKind::BrokenPipe),
+            (
+                Err(io::ErrorKind::BrokenPipe),
+                Ok(()),
+                io::ErrorKind::BrokenPipe,
+            ),
+            (
+                Ok(()),
+                Err(io::ErrorKind::TimedOut),
+                io::ErrorKind::TimedOut,
+            ),
+            (
+                Err(io::ErrorKind::BrokenPipe),
+                Err(io::ErrorKind::TimedOut),
+                io::ErrorKind::BrokenPipe,
+            ),
         ] {
             let (failed, on_failure) = recorder();
             completed(first.map(|_| 1).map_err(io::Error::from))

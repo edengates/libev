@@ -31,7 +31,11 @@ impl ListenerAdapter<BytesMut, BytesMut> for MessageLoggerExample {
     // This overrides the method called on_message_received in the ListenerAdapter trait
     // Your IDE (such as RustRover) can automatically generate this override for you, by simply typing
     // "on_message" and auto-completing it!
-    async fn on_message_received(&mut self, _channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+    async fn on_message_received(
+        &mut self,
+        _channel: &mut BufferedChannel<BytesMut, BytesMut>,
+        message: BytesMut,
+    ) -> io::Result<()> {
         // The message is the raw bytes received from the socket,
         // this converts it to a readable string
         println!("[message] {}", String::from_utf8_lossy(&message));
@@ -39,14 +43,21 @@ impl ListenerAdapter<BytesMut, BytesMut> for MessageLoggerExample {
     }
 
     // Gets called once the slow mode of the channel changed, the new slow mode is returned by is_locked()
-    async fn on_channel_update_slowmode(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>) -> io::Result<()> {
+    async fn on_channel_update_slowmode(
+        &mut self,
+        channel: &mut BufferedChannel<BytesMut, BytesMut>,
+    ) -> io::Result<()> {
         println!("The channel slow mode is {}", channel.is_locked());
         Ok(())
     }
 
     // This overrides the method called write in the ListenerAdapter trait
     // It handles every message sent by the next listener, this one passes it on to the socket unchanged
-    async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+    async fn write(
+        &mut self,
+        channel: &mut BufferedChannel<BytesMut, BytesMut>,
+        message: BytesMut,
+    ) -> io::Result<()> {
         channel.write(message)
     }
 }
@@ -55,7 +66,9 @@ fn main() -> io::Result<()> {
     // Possible ways to provide the address:
 
     // 1. From the command line directly
-    let address = env::args().nth(1).unwrap_or_else(|| String::from("127.0.0.1:8080"));
+    let address = env::args()
+        .nth(1)
+        .unwrap_or_else(|| String::from("127.0.0.1:8080"));
 
     // 2. Using environment variable:
     // let address = env::var("ADDRESS").unwrap();

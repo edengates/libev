@@ -40,7 +40,11 @@ impl CompletionService {
             kqueue_fd: kqueue::kqueue()?,
             is_shutdown: AtomicBool::new(false),
         };
-        manager.execute(user(UserFlags::NOINPUT, EventFlags::ADD | EventFlags::ENABLE | EventFlags::CLEAR, DISPATCH))?;
+        manager.execute(user(
+            UserFlags::NOINPUT,
+            EventFlags::ADD | EventFlags::ENABLE | EventFlags::CLEAR,
+            DISPATCH,
+        ))?;
         Ok(manager)
     }
 
@@ -48,7 +52,11 @@ impl CompletionService {
         if id == SHUTDOWN {
             self.is_shutdown.store(true, Ordering::Release);
         }
-        self.execute(user(UserFlags::TRIGGER | UserFlags::NOINPUT, EventFlags::empty(), DISPATCH))
+        self.execute(user(
+            UserFlags::TRIGGER | UserFlags::NOINPUT,
+            EventFlags::empty(),
+            DISPATCH,
+        ))
     }
 
     pub(crate) fn poll(&self, entries: &mut [Event], timeout: u32) -> io::Result<usize> {
@@ -64,7 +72,8 @@ impl CompletionService {
     }
 
     fn await_status(&self, entries: &mut [Event], timeout: u32) -> io::Result<usize> {
-        let deadline = (timeout != u32::MAX).then(|| Instant::now() + Duration::from_millis(timeout as u64));
+        let deadline =
+            (timeout != u32::MAX).then(|| Instant::now() + Duration::from_millis(timeout as u64));
         loop {
             let delay = deadline.map(|deadline| deadline.saturating_duration_since(Instant::now()));
             // SAFETY: The changelist is empty, so there is no descriptor in it that has to stay valid.
@@ -151,14 +160,22 @@ mod tests {
         let manager = CompletionService::new().unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         manager.register(&listener, 2).unwrap();
-        manager.modify(&listener, 2, EventFilter::Read, true).unwrap();
+        manager
+            .modify(&listener, 2, EventFilter::Read, true)
+            .unwrap();
         let _client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
         let mut entries = entries();
         assert_eq!(manager.poll(&mut entries, 1000).unwrap(), 1);
         assert_eq!(entries[0].udata() as usize, 2);
         assert!(matches!(entries[0].filter(), EventFilter::Read(_)));
-        manager.modify(&listener, 2, EventFilter::Read, false).unwrap();
+        manager
+            .modify(&listener, 2, EventFilter::Read, false)
+            .unwrap();
         assert_eq!(manager.poll(&mut entries, 0).unwrap(), 0);
-        assert!(manager.modify(&listener, 2, EventFilter::Read, false).is_err());
+        assert!(
+            manager
+                .modify(&listener, 2, EventFilter::Read, false)
+                .is_err()
+        );
     }
 }

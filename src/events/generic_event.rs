@@ -55,7 +55,9 @@ impl<T: GenericEvent> Sealed for T {
         if !event.is::<T>() {
             return Err(event);
         }
-        (event as Box<dyn Any>).downcast::<T>().map_err(|_| unreachable!())
+        (event as Box<dyn Any>)
+            .downcast::<T>()
+            .map_err(|_| unreachable!())
     }
 
     fn upcast(self: Box<Self>) -> Box<dyn GenericEvent> {

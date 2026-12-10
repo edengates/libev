@@ -89,7 +89,12 @@ impl ThreadingConfig {
     }
 
     pub fn shutdown(&self) {
-        for shard in self.socket_pool.shards().iter().chain(self.worker_pool.shards()) {
+        for shard in self
+            .socket_pool
+            .shards()
+            .iter()
+            .chain(self.worker_pool.shards())
+        {
             shard.shutdown(self.shutdown_timeout);
         }
     }
@@ -100,12 +105,21 @@ impl ThreadingConfig {
             .shards()
             .iter()
             .chain(self.worker_pool.shards())
-            .all(|shard| shard.await_shutdown(deadline.map_or(timeout, |deadline| deadline.saturating_duration_since(Instant::now()))))
+            .all(|shard| {
+                shard.await_shutdown(deadline.map_or(timeout, |deadline| {
+                    deadline.saturating_duration_since(Instant::now())
+                }))
+            })
     }
 
     pub fn shutdown_now(&self) -> io::Result<()> {
         let mut data = Ok(());
-        for shard in self.socket_pool.shards().iter().chain(self.worker_pool.shards()) {
+        for shard in self
+            .socket_pool
+            .shards()
+            .iter()
+            .chain(self.worker_pool.shards())
+        {
             data = data.and(shard.shutdown_now());
         }
         data
