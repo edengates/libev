@@ -15,8 +15,8 @@
  */
 
 use crate::requests::sockactions::operator::{
-    CombineObjectAction, FlatMapErrorObjectAction, FlatMapObjectAction, MapErrorObjectAction, MapObjectAction,
-    ZipObjectAction,
+    CombineObjectAction, FlatMapErrorObjectAction, FlatMapObjectAction, MapErrorObjectAction,
+    MapObjectAction, ZipObjectAction,
 };
 use std::future::{self, Future};
 use std::io;

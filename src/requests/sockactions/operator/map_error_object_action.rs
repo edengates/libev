@@ -53,7 +53,8 @@ where
         let map = self.map;
         let success = Rc::new(Cell::new(Some(success)));
         let then = catcher(&success);
-        self.action.queue(then, move |error| catcher(&success)(map(error)))
+        self.action
+            .queue(then, move |error| catcher(&success)(map(error)))
     }
 }
 
@@ -78,10 +79,12 @@ mod tests {
 
     #[test]
     fn complete() {
-        let action = completed(Ok(String::from("sent"))).on_error_map(|error| error.kind().to_string());
+        let action =
+            completed(Ok(String::from("sent"))).on_error_map(|error| error.kind().to_string());
         assert_eq!(action.complete().unwrap(), "sent");
 
-        let action = completed(Err(io::ErrorKind::BrokenPipe.into())).on_error_map(|_| String::from("fallback"));
+        let action = completed(Err(io::ErrorKind::BrokenPipe.into()))
+            .on_error_map(|_| String::from("fallback"));
         assert_eq!(action.complete().unwrap(), "fallback");
     }
 

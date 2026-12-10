@@ -16,7 +16,9 @@
 
 use crate::entities::channel::concrete::ThreadChannel;
 use crate::handle::CompletionService;
-use crate::utils::concurrent::{CountingThreadFactory, ExecutorCompletionService, ThreadPerTaskExecutor};
+use crate::utils::concurrent::{
+    CountingThreadFactory, ExecutorCompletionService, ThreadPerTaskExecutor,
+};
 use futures_core::future::LocalBoxFuture;
 use log::error;
 use rustc_hash::FxHashMap;
@@ -70,11 +72,18 @@ impl ScheduledThreadPoolExecutor {
         capacity: usize,
         factory: fn(u32) -> io::Result<CompletionService>,
     ) -> io::Result<Self> {
-        let shard_count = if shard_count == 0 { default_shard_count() } else { shard_count };
-        let manager = ThreadPerTaskExecutor::new(CountingThreadFactory::for_type::<Self>("Scheduler"));
+        let shard_count = if shard_count == 0 {
+            default_shard_count()
+        } else {
+            shard_count
+        };
+        let manager =
+            ThreadPerTaskExecutor::new(CountingThreadFactory::for_type::<Self>("Scheduler"));
         let mut shards = Vec::with_capacity(shard_count);
         for _ in 0..shard_count {
-            shards.push(ExecutorCompletionService::with_factory(&manager, capacity, factory)?);
+            shards.push(ExecutorCompletionService::with_factory(
+                &manager, capacity, factory,
+            )?);
         }
 
         let length = shards.len();
@@ -90,7 +99,11 @@ impl ScheduledThreadPoolExecutor {
     pub fn provide(&self) -> &ExecutorCompletionService {
         let count = self.count.fetch_add(1, Ordering::Relaxed);
         let length = self.length;
-        &self.shards()[if length.is_power_of_two() { count & (length - 1) } else { count % length }]
+        &self.shards()[if length.is_power_of_two() {
+            count & (length - 1)
+        } else {
+            count % length
+        }]
     }
 
     /// Gets all shards bound to this [`ScheduledThreadPoolExecutor`].
@@ -107,7 +120,9 @@ impl ScheduledThreadPoolExecutor {
     /// none of them does.
     pub fn shard_id<N, P>(&self, channel: &ThreadChannel<N, P>) -> Option<usize> {
         let port: &CompletionService = channel.dispatcher().port();
-        self.shards().iter().position(|shard| ptr::eq(shard.port(), port))
+        self.shards()
+            .iter()
+            .position(|shard| ptr::eq(shard.port(), port))
     }
 
     /// This returns a pool of the shard which has the same id as the one provided.
@@ -131,7 +146,6 @@ impl ScheduledThreadPoolExecutor {
 fn default_shard_count() -> usize {
     thread::available_parallelism().map_or(1, |n| n.get()) * 2
 }
-
 
 type Task<M> = Box<dyn FnOnce(&mut M) + Send>;
 
@@ -161,7 +175,9 @@ impl<M> DelayedWorkQueue<M> {
 
     pub(crate) fn schedule(&mut self, delay: Duration, task: Task<M>) -> (Instant, usize) {
         let now = Instant::now();
-        let deadline = now.checked_add(delay).unwrap_or_else(|| now + Duration::from_secs(u32::MAX.into()));
+        let deadline = now
+            .checked_add(delay)
+            .unwrap_or_else(|| now + Duration::from_secs(u32::MAX.into()));
         let worker_handle = (deadline, self.sequence);
         self.scheduled_tasks.insert(worker_handle, task);
         self.sequence += 1;
@@ -172,7 +188,10 @@ impl<M> DelayedWorkQueue<M> {
         match self.scheduled_tasks.first_key_value() {
             Some(((deadline, _), _)) => {
                 let delay = deadline.saturating_duration_since(Instant::now());
-                delay.as_nanos().div_ceil(1_000_000).min(u32::MAX as u128 - 1) as u32
+                delay
+                    .as_nanos()
+                    .div_ceil(1_000_000)
+                    .min(u32::MAX as u128 - 1) as u32
             }
             None => u32::MAX,
         }
@@ -199,14 +218,22 @@ impl<M> DelayedWorkQueue<M> {
         }
     }
 
-    pub(crate) fn enqueue<W>(&mut self, mut task: LocalBoxFuture<'static, ()>, socket_id: usize, waker: W)
-    where
+    pub(crate) fn enqueue<W>(
+        &mut self,
+        mut task: LocalBoxFuture<'static, ()>,
+        socket_id: usize,
+        waker: W,
+    ) where
         W: FnOnce(usize, &Sender<usize>) -> Waker,
     {
         let task_id = self.task_id;
         self.task_id += 1;
         let waker = waker(task_id, &self.sender);
-        if task.as_mut().poll(&mut Context::from_waker(&waker)).is_pending() {
+        if task
+            .as_mut()
+            .poll(&mut Context::from_waker(&waker))
+            .is_pending()
+        {
             self.pending_tasks.insert(task_id, (task, waker, socket_id));
         }
     }
@@ -235,7 +262,8 @@ impl<M> DelayedWorkQueue<M> {
     }
 
     pub(crate) fn cancel(&mut self, key: usize) {
-        self.pending_tasks.retain(|_, (_, _, socket_id)| *socket_id != key);
+        self.pending_tasks
+            .retain(|_, (_, _, socket_id)| *socket_id != key);
     }
 
     pub(crate) fn is_empty(&self) -> bool {
@@ -289,7 +317,10 @@ mod tests {
                 assert!(ptr::eq(shard.provide(), &manager.shards()[id]));
             }
             // The ids of a pool of one shard are its own
-            assert!(ptr::eq(&shard.shard_by_id(0).unwrap().shards()[0], &manager.shards()[id]));
+            assert!(ptr::eq(
+                &shard.shard_by_id(0).unwrap().shards()[0],
+                &manager.shards()[id]
+            ));
             assert!(shard.shard_by_id(1).is_none());
         }
         // The pool that it was taken from keeps going round
@@ -302,7 +333,7 @@ mod tests {
     fn shard_manager() {
         let shard_manager = manager(2);
         let (sender, receiver) = mpsc::channel();
-        
+
         for _ in 0..2 {
             let sender = sender.clone();
             shard_manager

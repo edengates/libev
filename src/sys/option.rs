@@ -57,11 +57,21 @@ mod tests {
     #[test]
     fn init() {
         let (_client, server) = accepted();
-        super::init(&server, true, true, Some(Duration::from_secs(60)), Some(Duration::from_secs(5))).unwrap();
+        super::init(
+            &server,
+            true,
+            true,
+            Some(Duration::from_secs(60)),
+            Some(Duration::from_secs(5)),
+        )
+        .unwrap();
 
         assert!(server.nodelay().unwrap());
         assert!(SockRef::from(&server).keepalive().unwrap());
-        assert_eq!(SockRef::from(&server).linger().unwrap(), Some(Duration::from_secs(5)));
+        assert_eq!(
+            SockRef::from(&server).linger().unwrap(),
+            Some(Duration::from_secs(5))
+        );
     }
 
     #[test]

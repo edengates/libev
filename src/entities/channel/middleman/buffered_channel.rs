@@ -126,7 +126,9 @@ impl<N, P> BufferedChannel<N, P> {
     where
         N: Any + Send,
     {
-        self.next.borrow_mut().push_back(Payload::Message(MessageReceivedEvent::new(message)));
+        self.next
+            .borrow_mut()
+            .push_back(Payload::Message(MessageReceivedEvent::new(message)));
     }
 
     /// Handles a new [`ChannelDisconnectEvent`] with the next listener.
@@ -153,7 +155,9 @@ impl<N, P> BufferedChannel<N, P> {
     }
 
     fn handle<E: Event>(&mut self, event: E) {
-        self.next.borrow_mut().push_back(Payload::Event(event.identifier(), Box::new(event)));
+        self.next
+            .borrow_mut()
+            .push_back(Payload::Event(event.identifier(), Box::new(event)));
     }
 
     /// Request to write a message via this channel.
@@ -323,12 +327,20 @@ mod tests {
     impl EventListener<BytesMut, BytesMut> for GenericEventAdapter {}
 
     impl ListenerAdapter<BytesMut, BytesMut> for GenericEventAdapter {
-        async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        async fn on_message_received(
+            &mut self,
+            channel: &mut BufferedChannel<BytesMut, BytesMut>,
+            message: BytesMut,
+        ) -> io::Result<()> {
             channel.on_message_received(message);
             Ok(())
         }
 
-        async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        async fn write(
+            &mut self,
+            channel: &mut BufferedChannel<BytesMut, BytesMut>,
+            message: BytesMut,
+        ) -> io::Result<()> {
             channel.write(message)
         }
     }
@@ -342,8 +354,17 @@ mod tests {
             .unwrap();
         let buffer = Rc::default();
         let port = std::sync::Arc::new(crate::handle::CompletionService::new_factory()(8).unwrap());
-        let thread_channel = ThreadChannel::new(0, 0, std::sync::Arc::new(crate::utils::concurrent::Dispatcher::new(&port).0));
-        let head = BufferedSink::new(&socket_manager, &buffer, &thread_channel, &EventQueue::default());
+        let thread_channel = ThreadChannel::new(
+            0,
+            0,
+            std::sync::Arc::new(crate::utils::concurrent::Dispatcher::new(&port).0),
+        );
+        let head = BufferedSink::new(
+            &socket_manager,
+            &buffer,
+            &thread_channel,
+            &EventQueue::default(),
+        );
         let mut channel: BufferedChannel<BytesMut, BytesMut> = BufferedChannel::new(
             socket_manager,
             Rc::clone(&buffer),

@@ -15,10 +15,10 @@
  */
 
 use crate::SocketManager;
-use crate::handle::SocketHandler;
-use crate::utils::concurrent::ScheduledExecutorService;
 use crate::handle;
+use crate::handle::SocketHandler;
 use crate::handle::event::Event;
+use crate::utils::concurrent::ScheduledExecutorService;
 use log::warn;
 use std::io;
 use std::net::{TcpListener, TcpStream};
@@ -56,7 +56,8 @@ impl SocketHandler for ServerSocketChannel {
                 if self.queued == 0 {
                     warn!(error:% = error; "Reconnect failed! Next attempt in {}s", self.reconnect_delay.as_secs());
                     manager.retry(self.reconnect_delay);
-                    self.reconnect_delay = (self.reconnect_delay * 2).min(self.socket_manager.max_reconnect_delay());
+                    self.reconnect_delay =
+                        (self.reconnect_delay * 2).min(self.socket_manager.max_reconnect_delay());
                 }
                 return Ok(true);
             }
@@ -66,7 +67,11 @@ impl SocketHandler for ServerSocketChannel {
         Ok(true)
     }
 
-    fn handle(&mut self, manager: &mut ScheduledExecutorService, data: io::Result<Event>) -> io::Result<bool> {
+    fn handle(
+        &mut self,
+        manager: &mut ScheduledExecutorService,
+        data: io::Result<Event>,
+    ) -> io::Result<bool> {
         self.queued -= 1;
         if let Ok(Event::IoUring(packet)) = data {
             // SAFETY: The data is `Ok` only if the result is not negative. For an accept that is a new descriptor,

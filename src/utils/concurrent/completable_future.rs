@@ -383,9 +383,7 @@ mod tests {
     #[test]
     fn completes_with_an_error() {
         let future = CompletableFuture::<u8>::new();
-        assert!(
-            future.fail(io::Error::new(io::ErrorKind::TimedOut, "no answer"))
-        );
+        assert!(future.fail(io::Error::new(io::ErrorKind::TimedOut, "no answer")));
         assert_eq!(
             future.outcome(),
             Some(Outcome::Failure(io::ErrorKind::TimedOut))

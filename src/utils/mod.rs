@@ -16,12 +16,14 @@
 
 //! Module which contains all utilities for the libev library.
 //! These are used by libev itself and can also be useful for the library user!
+pub(crate) mod buffer;
 pub mod cache;
 pub mod concurrent;
 pub(crate) mod config;
-pub(crate) mod buffer;
 pub(crate) use buffer::Buffer;
 mod event_manager;
-pub(crate) use event_manager::{EventManager, EventManagerProvider, EventManagerProxy, EventQueue, Payload};
+pub(crate) use event_manager::{
+    EventManager, EventManagerProvider, EventManagerProxy, EventQueue, Payload,
+};
 mod interfaced_event_manager;
 pub(crate) use interfaced_event_manager::InterfacedEventManager;

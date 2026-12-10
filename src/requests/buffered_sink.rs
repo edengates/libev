@@ -66,9 +66,11 @@ struct SocketSink {
 
 impl SocketSink {
     fn write(&self, message: BytesMut) -> io::Result<()> {
-        self.buffer
-            .borrow_mut()
-            .write(message, self.socket_manager.threshold(), self.socket_manager.large_threshold())
+        self.buffer.borrow_mut().write(
+            message,
+            self.socket_manager.threshold(),
+            self.socket_manager.large_threshold(),
+        )
     }
 }
 

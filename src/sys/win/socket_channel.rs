@@ -30,10 +30,7 @@ pub struct SocketChannel {
 }
 
 impl SocketChannel {
-    pub(crate) fn new(
-        socket: TcpStream,
-        socket_manager: SocketManager,
-    ) -> Self {
+    pub(crate) fn new(socket: TcpStream, socket_manager: SocketManager) -> Self {
         Self {
             state: SocketChannelState::new(socket, None, socket_manager),
         }
@@ -92,7 +89,11 @@ impl SocketChannelMixin for SocketChannel {
         &mut self.state
     }
 
-    fn handle_event(&mut self, manager: &mut ScheduledExecutorService, completion: Completion) -> io::Result<bool> {
+    fn handle_event(
+        &mut self,
+        manager: &mut ScheduledExecutorService,
+        completion: Completion,
+    ) -> io::Result<bool> {
         let mut content = match Event::from_completion(completion) {
             Ok(content) => content,
             // A connection that fails, for example because it is refused, completes with the error
@@ -110,9 +111,15 @@ impl SocketChannelMixin for SocketChannel {
                 manager.array.events.push(content);
                 self.read(manager)
             }
-            Event::WRITE if content.advance() => Ok(manager.write(&self.state.socket, content).is_ok()),
+            Event::WRITE if content.advance() => {
+                Ok(manager.write(&self.state.socket, content).is_ok())
+            }
             Event::WRITE => {
-                self.state.channel.buffer().borrow_mut().reuse(content.take_buffers());
+                self.state
+                    .channel
+                    .buffer()
+                    .borrow_mut()
+                    .reuse(content.take_buffers());
                 manager.array.events.push(content);
                 self.handle_response(manager)
             }
@@ -125,7 +132,11 @@ impl SocketChannelMixin for SocketChannel {
         manager.read(&self.state.socket, event)
     }
 
-    fn do_write(&mut self, manager: &mut ScheduledExecutorService, messages: Vec<BytesMut>) -> io::Result<()> {
+    fn do_write(
+        &mut self,
+        manager: &mut ScheduledExecutorService,
+        messages: Vec<BytesMut>,
+    ) -> io::Result<()> {
         let event = Event::recycle(manager.array.events.pop(), messages);
         manager.write(&self.state.socket, event)
     }

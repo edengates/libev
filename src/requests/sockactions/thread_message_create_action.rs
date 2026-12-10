@@ -74,7 +74,8 @@ impl<F: FnOnce(io::Error)> Drop for Failure<F> {
 impl<N: 'static, P: Send + 'static> SocketAction<()> for ThreadMessageCreateAction<'_, N, P> {
     fn complete(self) -> io::Result<()> {
         let message = self.message;
-        self.channel.submit(move |channel| channel.send_message(message).complete())
+        self.channel
+            .submit(move |channel| channel.send_message(message).complete())
     }
 }
 

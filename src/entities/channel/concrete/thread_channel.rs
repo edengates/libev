@@ -202,13 +202,19 @@ impl<N: 'static, P: Send + 'static> ThreadChannel<N, P> {
         self.execute(move |channel| {
             sender.send(action(channel)).ok();
         })?;
-        receiver.recv().map_err(|_| io::Error::from(io::ErrorKind::NotConnected))?
+        receiver
+            .recv()
+            .map_err(|_| io::Error::from(io::ErrorKind::NotConnected))?
     }
 
-    pub(crate) fn execute<F: FnOnce(&mut BufferedChannel<N, P>) + Send + 'static>(&self, action: F) -> io::Result<()> {
+    pub(crate) fn execute<F: FnOnce(&mut BufferedChannel<N, P>) + Send + 'static>(
+        &self,
+        action: F,
+    ) -> io::Result<()> {
         let (id, position) = (self.id, self.position);
-        self.dispatcher
-            .dispatch(Box::new(move |manager| manager.execute_channel(id, position, action)))
+        self.dispatcher.dispatch(Box::new(move |manager| {
+            manager.execute_channel(id, position, action)
+        }))
     }
 }
 

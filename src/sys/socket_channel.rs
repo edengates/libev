@@ -17,11 +17,11 @@
 use crate::SocketManager;
 use crate::entities::channel::mixin::middleman::BufferedChannelMixin;
 use crate::handle::SocketHandler;
-use crate::handle::{self, ConnectFuture, READABLE, WRITABLE};
-use crate::utils::concurrent::{CompletableFuture, ScheduledExecutorService};
 use crate::handle::event::Event;
 use crate::handle::socket;
+use crate::handle::{self, ConnectFuture, READABLE, WRITABLE};
 use crate::utils::buffer;
+use crate::utils::concurrent::{CompletableFuture, ScheduledExecutorService};
 use bytes::BytesMut;
 use log::debug;
 use std::io::{self, IoSlice, Write};
@@ -51,13 +51,16 @@ impl Drop for SocketChannel {
 }
 
 impl SocketChannel {
-    pub(crate) fn new(
-        socket: TcpStream,
-        socket_manager: SocketManager,
-    ) -> Self {
+    pub(crate) fn new(socket: TcpStream, socket_manager: SocketManager) -> Self {
         // A connection that is accepted has its peer already
         let remote_address = socket.peer_addr().ok();
-        Self::create(socket, None, remote_address, socket_manager, ConnectFuture::none())
+        Self::create(
+            socket,
+            None,
+            remote_address,
+            socket_manager,
+            ConnectFuture::none(),
+        )
     }
 
     /// A channel that connects to the address, and completes the `connection` once it has or has not.
@@ -67,7 +70,13 @@ impl SocketChannel {
         socket_manager: SocketManager,
         connection: CompletableFuture<()>,
     ) -> Self {
-        Self::create(socket, Some(address), Some(address), socket_manager, ConnectFuture::new(connection))
+        Self::create(
+            socket,
+            Some(address),
+            Some(address),
+            socket_manager,
+            ConnectFuture::new(connection),
+        )
     }
 
     fn create(
@@ -98,7 +107,11 @@ impl SocketChannel {
         self.submit(manager, flag)
     }
 
-    fn disable_flag(&mut self, manager: &mut ScheduledExecutorService, flag: u32) -> io::Result<()> {
+    fn disable_flag(
+        &mut self,
+        manager: &mut ScheduledExecutorService,
+        flag: u32,
+    ) -> io::Result<()> {
         if self.flags & flag == 0 {
             // we can save a syscall if the flags did not change
             return Ok(());
@@ -169,7 +182,9 @@ impl SocketChannel {
             return Ok(true);
         }
         self.socket_address = None;
-        let result = self.disable_flag(manager, WRITABLE).and_then(|()| self.ready(manager));
+        let result = self
+            .disable_flag(manager, WRITABLE)
+            .and_then(|()| self.ready(manager));
         match &result {
             Ok(_) => self.connection.connected(),
             Err(error) => self.connection.failed(error),
@@ -177,7 +192,11 @@ impl SocketChannel {
         result
     }
 
-    fn handle_event(&mut self, manager: &mut ScheduledExecutorService, data: io::Result<Event>) -> io::Result<bool> {
+    fn handle_event(
+        &mut self,
+        manager: &mut ScheduledExecutorService,
+        data: io::Result<Event>,
+    ) -> io::Result<bool> {
         let packet = data?;
         if packet.is_writable() && self.socket_address.is_some() {
             return self.on_connected(manager);
@@ -200,13 +219,10 @@ impl SocketChannel {
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
                 Ok((length, message)) if length > 0 => {
                     self.channel.read(manager, message);
-                    if length < buffer_size
-                        || self.channel.is_connected()
-                        || {
-                            let buffer = self.channel.buffer().borrow();
-                            !buffer.is_open() || buffer.is_deafened()
-                        }
-                    {
+                    if length < buffer_size || self.channel.is_connected() || {
+                        let buffer = self.channel.buffer().borrow();
+                        !buffer.is_open() || buffer.is_deafened()
+                    } {
                         break;
                     }
                 }
@@ -242,7 +258,10 @@ impl SocketHandler for SocketChannel {
         }
         let (is_open, is_readable) = {
             let buffer = self.channel.buffer().borrow();
-            (buffer.is_open(), !buffer.is_input_shutdown() && !buffer.is_deafened())
+            (
+                buffer.is_open(),
+                !buffer.is_input_shutdown() && !buffer.is_deafened(),
+            )
         };
         if !self.channel.is_connected() && is_open && is_readable {
             self.enable_flag(manager, READABLE)?;
@@ -281,7 +300,11 @@ impl SocketHandler for SocketChannel {
         }
     }
 
-    fn handle(&mut self, manager: &mut ScheduledExecutorService, data: io::Result<Event>) -> io::Result<bool> {
+    fn handle(
+        &mut self,
+        manager: &mut ScheduledExecutorService,
+        data: io::Result<Event>,
+    ) -> io::Result<bool> {
         let result = self.handle_event(manager, data);
         // The executor does not keep the error that closes a channel, so a connection that fails, for example because
         // it is refused, has to report it here

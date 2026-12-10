@@ -36,7 +36,11 @@ pub trait EventListener<I: Any + Send, O: Any + Send, E: ?Sized + Sealed = dyn G
     ///
     /// [`on_message_received`]: crate::hooks::ListenerAdapter::on_message_received
     /// [`ListenerAdapter`]: crate::hooks::ListenerAdapter
-    async fn on_generic_event(&mut self, channel: &mut BufferedChannel<O, I>, event: Box<E>) -> io::Result<()> {
+    async fn on_generic_event(
+        &mut self,
+        channel: &mut BufferedChannel<O, I>,
+        event: Box<E>,
+    ) -> io::Result<()> {
         channel.on_generic_event(E::upcast(event));
         Ok(())
     }
@@ -49,7 +53,11 @@ pub trait EventListener<I: Any + Send, O: Any + Send, E: ?Sized + Sealed = dyn G
     /// By default returns [`NotConnected`] if the channel has been closed.
     ///
     /// [`NotConnected`]: io::ErrorKind::NotConnected
-    async fn handle_event(&mut self, channel: &mut BufferedChannel<O, I>, event: Box<E>) -> io::Result<()> {
+    async fn handle_event(
+        &mut self,
+        channel: &mut BufferedChannel<O, I>,
+        event: Box<E>,
+    ) -> io::Result<()> {
         channel.send_event(E::upcast(event))
     }
 }

@@ -71,7 +71,9 @@ pub fn enqueue<F: Future<Output = ()> + 'static>(future: F) -> io::Result<()> {
     let future = WORKER.with_borrow_mut(|worker| -> io::Result<_> {
         match worker {
             Some(worker) => {
-                worker.dispatcher.dispatch(Box::new(ScheduledExecutorService::run_tasks))?;
+                worker
+                    .dispatcher
+                    .dispatch(Box::new(ScheduledExecutorService::run_tasks))?;
                 worker.tasks.push_back(Box::pin(future));
                 Ok(None)
             }
@@ -209,13 +211,21 @@ impl ScheduledExecutorService {
 
     /// Whether the current thread runs the executor that uses `port`.
     pub fn is_current(port: &Arc<CompletionService>) -> bool {
-        WORKER.with_borrow(|worker| worker.as_ref().is_some_and(|worker| Arc::ptr_eq(worker.dispatcher.port(), port)))
+        WORKER.with_borrow(|worker| {
+            worker
+                .as_ref()
+                .is_some_and(|worker| Arc::ptr_eq(worker.dispatcher.port(), port))
+        })
     }
 
     /// Makes the channel reachable by its `id` for [`execute_channel`](Self::execute_channel), for the handler
     /// that is being handled.
     pub fn add_channel(&mut self, id: u64, channel: Rc<dyn ChannelMixin>) {
-        if self.channels.insert(id, (self.socket_id, channel)).is_none() {
+        if self
+            .channels
+            .insert(id, (self.socket_id, channel))
+            .is_none()
+        {
             Self::dispatcher().update_channel_count(true);
         }
     }
@@ -236,10 +246,19 @@ impl ScheduledExecutorService {
         C: 'static,
         F: FnOnce(&mut C),
     {
-        let Some((key, channel)) = self.channels.get(&id).map(|(key, channel)| (*key, Rc::clone(channel))) else {
+        let Some((key, channel)) = self
+            .channels
+            .get(&id)
+            .map(|(key, channel)| (*key, Rc::clone(channel)))
+        else {
             return;
         };
-        if let Some(channel) = channel.channels().borrow_mut().get_mut(position).and_then(|channel| channel.downcast_mut()) {
+        if let Some(channel) = channel
+            .channels()
+            .borrow_mut()
+            .get_mut(position)
+            .and_then(|channel| channel.downcast_mut())
+        {
             action(channel);
         }
         self.handle_event(key, |handle, manager| {
@@ -254,12 +273,17 @@ impl ScheduledExecutorService {
         }
         self.is_stopped = true;
         self.schedule(timeout, |manager| {
-            warn!("Shutdown timeout! Closing {} remaining connections now...", manager.sockets.len());
+            warn!(
+                "Shutdown timeout! Closing {} remaining connections now...",
+                manager.sockets.len()
+            );
             manager.is_shutdown = true;
         });
         let keys: Vec<usize> = self.sockets.keys().copied().collect();
         for key in keys {
-            self.handle_event(key, |handle, manager| matches!(handle.shutdown(manager), Ok(true)));
+            self.handle_event(key, |handle, manager| {
+                matches!(handle.shutdown(manager), Ok(true))
+            });
         }
     }
 
@@ -269,7 +293,7 @@ impl ScheduledExecutorService {
 
     pub(crate) fn handle_event<F>(&mut self, key: usize, call: F)
     where
-        F: FnOnce(&mut dyn SocketHandler,&mut ScheduledExecutorService) -> bool,
+        F: FnOnce(&mut dyn SocketHandler, &mut ScheduledExecutorService) -> bool,
     {
         if let Some(mut handle) = self.sockets.remove(&key) {
             let socket_id = mem::replace(&mut self.socket_id, key);
@@ -311,7 +335,9 @@ impl ScheduledExecutorService {
         }
         for (socket_id, is_done) in self.queue.run_pending_tasks() {
             if is_done {
-                self.handle_event(socket_id, |handle, manager| matches!(handle.execute(manager), Ok(true)));
+                self.handle_event(socket_id, |handle, manager| {
+                    matches!(handle.execute(manager), Ok(true))
+                });
             } else {
                 self.handle_event(socket_id, |_, _| false);
             }
@@ -326,19 +352,26 @@ impl ScheduledExecutorService {
     pub fn enqueue(&mut self, task: LocalBoxFuture<'static, ()>) {
         let port = &self.port;
         let thread_waker = &mut self.thread_waker;
-        self.queue.enqueue(task, self.socket_id, |response_number, sender| {
-            match thread_waker.as_mut().and_then(Arc::get_mut) {
-                Some(hook) => hook.set_response_number(response_number),
-                None => {
-                    *thread_waker = Some(Arc::new(ThreadWaker::new(response_number, sender.clone(), Arc::clone(port))));
+        self.queue
+            .enqueue(task, self.socket_id, |response_number, sender| {
+                match thread_waker.as_mut().and_then(Arc::get_mut) {
+                    Some(hook) => hook.set_response_number(response_number),
+                    None => {
+                        *thread_waker = Some(Arc::new(ThreadWaker::new(
+                            response_number,
+                            sender.clone(),
+                            Arc::clone(port),
+                        )));
+                    }
                 }
-            }
-            Waker::from(thread_waker.clone().unwrap())
-        });
+                Waker::from(thread_waker.clone().unwrap())
+            });
     }
 
     fn run_tasks(&mut self) {
-        while let Some(task) = WORKER.with_borrow_mut(|worker| worker.as_mut().and_then(|worker| worker.tasks.pop_front())) {
+        while let Some(task) = WORKER
+            .with_borrow_mut(|worker| worker.as_mut().and_then(|worker| worker.tasks.pop_front()))
+        {
             self.enqueue(task);
         }
     }
@@ -389,7 +422,9 @@ impl ScheduledExecutorService {
             key,
             delay,
             Box::new(move |manager: &mut ScheduledExecutorService| {
-                manager.handle_event(key, |handle, manager| matches!(handle.check_expired(manager), Ok(true)));
+                manager.handle_event(key, |handle, manager| {
+                    matches!(handle.check_expired(manager), Ok(true))
+                });
             }),
         );
     }
@@ -401,7 +436,9 @@ impl ScheduledExecutorService {
     /// Closes the handler that is being handled after the `delay`.
     pub fn close_after(&mut self, delay: Duration) {
         let key = self.socket_id;
-        self.schedule(delay, move |manager| manager.handle_event(key, |_, _| false));
+        self.schedule(delay, move |manager| {
+            manager.handle_event(key, |_, _| false)
+        });
     }
 
     /// Cancels the queued futures of the handler that is being handled after the `delay`.
@@ -428,7 +465,9 @@ impl ScheduledExecutorService {
     }
 
     fn reconnect(&mut self, key: usize) {
-        self.handle_event(key, |handle, manager| matches!(handle.on_registered(manager), Ok(true)));
+        self.handle_event(key, |handle, manager| {
+            matches!(handle.on_registered(manager), Ok(true))
+        });
     }
 }
 
@@ -467,7 +506,11 @@ mod tests {
             Ok(self.active)
         }
 
-        fn handle(&mut self, _manager: &mut ScheduledExecutorService, _data: Completion) -> io::Result<bool> {
+        fn handle(
+            &mut self,
+            _manager: &mut ScheduledExecutorService,
+            _data: Completion,
+        ) -> io::Result<bool> {
             Ok(true)
         }
     }
@@ -506,14 +549,20 @@ mod tests {
     #[test]
     fn thread_channel() {
         let _manager = manager();
-        let ids: Vec<u64> = (0..10_000).map(|_| ScheduledExecutorService::thread_channel().id()).collect();
+        let ids: Vec<u64> = (0..10_000)
+            .map(|_| ScheduledExecutorService::thread_channel().id())
+            .collect();
         assert!(ids.windows(2).all(|pair| pair[0] < pair[1]));
         let worker = |id: u64| (id >> 12) & 0x3FF;
         assert!(ids.iter().all(|&id| worker(id) == worker(ids[0])));
-        let time = SystemTime::UNIX_EPOCH + Duration::from_millis((ids[0] >> TIMESTAMP_OFFSET) + EPOCH);
+        let time =
+            SystemTime::UNIX_EPOCH + Duration::from_millis((ids[0] >> TIMESTAMP_OFFSET) + EPOCH);
         assert!(SystemTime::now().duration_since(time).unwrap() < Duration::from_secs(5));
         let _manager = manager();
-        assert_ne!(worker(ScheduledExecutorService::thread_channel().id()), worker(ids[0]));
+        assert_ne!(
+            worker(ScheduledExecutorService::thread_channel().id()),
+            worker(ids[0])
+        );
     }
 
     #[test]

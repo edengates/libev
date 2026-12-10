@@ -17,14 +17,17 @@
 use crate::handle::epoll::CompletionService;
 use crate::handle::epoll::event;
 use crate::handle::event::Event;
-use crate::utils::concurrent::{ScheduledExecutorService, DISPATCH, SHUTDOWN};
+use crate::utils::concurrent::{DISPATCH, SHUTDOWN, ScheduledExecutorService};
 use rustix::event::epoll::{self, EventFlags};
 use rustix::io::Errno;
 use std::io;
 use std::mem;
 use std::os::fd::AsFd;
 
-pub(crate) fn run_worker(manager: &mut ScheduledExecutorService, port: &CompletionService) -> io::Result<()> {
+pub(crate) fn run_worker(
+    manager: &mut ScheduledExecutorService,
+    port: &CompletionService,
+) -> io::Result<()> {
     let mut entries = mem::take(&mut manager.array.entries);
     let data = port.poll(&mut entries, manager.queue.timeout());
     if let Ok(count) = data {
@@ -36,7 +39,12 @@ pub(crate) fn run_worker(manager: &mut ScheduledExecutorService, port: &Completi
     data.map(|_| ())
 }
 
-pub(crate) fn submit<S: AsFd>(port: &CompletionService, id: usize, socket: &S, flags: u32) -> io::Result<()> {
+pub(crate) fn submit<S: AsFd>(
+    port: &CompletionService,
+    id: usize,
+    socket: &S,
+    flags: u32,
+) -> io::Result<()> {
     if flags == 0 {
         // 0 means there is nothing to handle anymore, unregister the fd as otherwise
         // we might get notified forever because of EPOLLHUP / EPOLLERR.
@@ -44,7 +52,9 @@ pub(crate) fn submit<S: AsFd>(port: &CompletionService, id: usize, socket: &S, f
     }
     let flags = EventFlags::from_bits_retain(flags);
     match port.modify(socket, id, flags) {
-        Err(error) if error.raw_os_error() == Some(Errno::NOENT.raw_os_error()) => port.register(socket, id, flags),
+        Err(error) if error.raw_os_error() == Some(Errno::NOENT.raw_os_error()) => {
+            port.register(socket, id, flags)
+        }
         data => data,
     }
 }
@@ -55,7 +65,9 @@ fn handle(manager: &mut ScheduledExecutorService, entry: &epoll::Event) {
         SHUTDOWN => manager.is_shutdown = true,
         key => {
             let packet = Event::Epoll(event::Event::new(entry.flags));
-            manager.handle_event(key, |handle, manager| matches!(handle.handle(manager, Ok(packet)), Ok(true)));
+            manager.handle_event(key, |handle, manager| {
+                matches!(handle.handle(manager, Ok(packet)), Ok(true))
+            });
         }
     }
 }
@@ -63,14 +75,14 @@ fn handle(manager: &mut ScheduledExecutorService, entry: &epoll::Event) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::handle::SocketHandler;
     use crate::DefaultSocketManagerBuilder;
     use crate::entities::channel::middleman::BufferedChannel;
-    use crate::hooks::{EventListener, ListenerAdapter};
-    use bytes::BytesMut;
-    use crate::utils::concurrent::{CompletableFuture, Outcome, ScheduledThreadPoolExecutor};
+    use crate::handle::SocketHandler;
     use crate::handle::socket;
     use crate::handle::{ServerSocketChannel, SocketChannel};
+    use crate::hooks::{EventListener, ListenerAdapter};
+    use crate::utils::concurrent::{CompletableFuture, Outcome, ScheduledThreadPoolExecutor};
+    use bytes::BytesMut;
     use std::net::{TcpListener, TcpStream};
     use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
     use std::sync::Arc;
@@ -84,12 +96,20 @@ mod tests {
     impl EventListener<BytesMut, BytesMut> for GenericEventAdapter {}
 
     impl ListenerAdapter<BytesMut, BytesMut> for GenericEventAdapter {
-        async fn on_message_received(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        async fn on_message_received(
+            &mut self,
+            channel: &mut BufferedChannel<BytesMut, BytesMut>,
+            message: BytesMut,
+        ) -> io::Result<()> {
             channel.on_message_received(message);
             Ok(())
         }
 
-        async fn write(&mut self, channel: &mut BufferedChannel<BytesMut, BytesMut>, message: BytesMut) -> io::Result<()> {
+        async fn write(
+            &mut self,
+            channel: &mut BufferedChannel<BytesMut, BytesMut>,
+            message: BytesMut,
+        ) -> io::Result<()> {
             channel.write(message)
         }
     }
@@ -106,10 +126,16 @@ mod tests {
 
         fn on_registered(&mut self, manager: &mut ScheduledExecutorService) -> io::Result<bool> {
             manager.submit(&self.listener, 0)?;
-            manager.submit(&self.listener, (EventFlags::IN | EventFlags::ET).bits()).map(|_| true)
+            manager
+                .submit(&self.listener, (EventFlags::IN | EventFlags::ET).bits())
+                .map(|_| true)
         }
 
-        fn handle(&mut self, _manager: &mut ScheduledExecutorService, data: io::Result<Event>) -> io::Result<bool> {
+        fn handle(
+            &mut self,
+            _manager: &mut ScheduledExecutorService,
+            data: io::Result<Event>,
+        ) -> io::Result<bool> {
             if let Event::Epoll(packet) = data? {
                 self.sender.send(packet.is_readable()).ok();
             }
@@ -129,7 +155,9 @@ mod tests {
         let (sender, receiver) = mpsc::channel();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
-        manager.register(Box::new(AcceptChannel { listener, sender })).unwrap();
+        manager
+            .register(Box::new(AcceptChannel { listener, sender }))
+            .unwrap();
 
         let _client = TcpStream::connect(address).unwrap();
         manager.schedule(Duration::from_secs(5), |_| ());
@@ -149,7 +177,9 @@ mod tests {
         let socket = socket::client(&"127.0.0.1:0".parse().unwrap()).unwrap();
         let unbound = TcpListener::from(OwnedFd::from(socket));
         let mut manager = manager();
-        manager.register(Box::new(ServerSocketChannel::new(unbound, socket_manager))).unwrap();
+        manager
+            .register(Box::new(ServerSocketChannel::new(unbound, socket_manager)))
+            .unwrap();
         manager.schedule(Duration::from_secs(5), |_| ());
 
         for expected in [40, 80, 100, 100] {
@@ -174,7 +204,12 @@ mod tests {
         let address = listener.local_addr().unwrap();
         let mut manager = manager();
         let connection = CompletableFuture::new();
-        let channel = SocketChannel::connect(socket::client(&address).unwrap(), address, socket_manager, connection.clone());
+        let channel = SocketChannel::connect(
+            socket::client(&address).unwrap(),
+            address,
+            socket_manager,
+            connection.clone(),
+        );
         manager.register(Box::new(channel)).unwrap();
         assert_eq!(manager.sockets.len(), 1);
         assert_eq!(connection.outcome(), None);
@@ -182,6 +217,9 @@ mod tests {
         thread::sleep(Duration::from_millis(60));
         manager.execute();
         assert!(manager.sockets.is_empty());
-        assert_eq!(connection.outcome(), Some(Outcome::Failure(io::ErrorKind::TimedOut)));
+        assert_eq!(
+            connection.outcome(),
+            Some(Outcome::Failure(io::ErrorKind::TimedOut))
+        );
     }
 }

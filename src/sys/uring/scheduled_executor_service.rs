@@ -14,22 +14,22 @@
  * limitations under the License.
  */
 
+use crate::handle;
+use crate::handle::Request;
+use crate::handle::event::Event;
 use crate::handle::uring::CompletionService;
 use crate::handle::uring::event;
-use io_uring::{cqueue, opcode, squeue, types};
-use crate::handle;
-use socket2::SockAddr;
-use crate::handle::event::Event;
-use crate::handle::Request;
-use crate::utils::concurrent::{ScheduledExecutorService, DISPATCH, SHUTDOWN};
 use crate::utils::buffer;
+use crate::utils::concurrent::{DISPATCH, SHUTDOWN, ScheduledExecutorService};
 use bytes::BytesMut;
+use io_uring::{cqueue, opcode, squeue, types};
 use rustix::net::SocketFlags;
-use std::ptr;
-use std::slice;
+use socket2::SockAddr;
 use std::io::{self, IoSlice};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::os::fd::AsRawFd;
+use std::ptr;
+use std::slice;
 
 fn user_data(key: usize, opcode: u8) -> u64 {
     ((key as u64) << 32) | ((opcode as u64) << 16)
@@ -42,12 +42,17 @@ fn ring(port: &handle::CompletionService) -> io::Result<&CompletionService> {
     }
 }
 
-pub(crate) fn run_worker(manager: &mut ScheduledExecutorService, port: &CompletionService) -> io::Result<()> {
+pub(crate) fn run_worker(
+    manager: &mut ScheduledExecutorService,
+    port: &CompletionService,
+) -> io::Result<()> {
     let mut is_shutdown = false;
-    let data = port.poll(manager.queue.timeout(), |res, flags, user_data| match user_data as usize {
-        DISPATCH => {}
-        SHUTDOWN => is_shutdown = true,
-        _ => complete(manager, res, flags, user_data),
+    let data = port.poll(manager.queue.timeout(), |res, flags, user_data| {
+        match user_data as usize {
+            DISPATCH => {}
+            SHUTDOWN => is_shutdown = true,
+            _ => complete(manager, res, flags, user_data),
+        }
     });
     manager.is_shutdown |= is_shutdown;
     data.map(|_| ())
@@ -91,12 +96,18 @@ fn complete(manager: &mut ScheduledExecutorService, res: i32, flags: u32, user_d
     if user_data & 0xFFFF != 0 {
         let request = manager.array.requests.remove(&user_data);
         let event = event::Event::new(opcode, res, None, more).with_request(request);
-        manager.handle_event(key, |handle, manager| matches!(handle.handle(manager, Ok(Event::IoUring(event))), Ok(true)));
+        manager.handle_event(key, |handle, manager| {
+            matches!(handle.handle(manager, Ok(Event::IoUring(event))), Ok(true))
+        });
         return;
     }
     let buffer = match opcode {
         opcode::Recv::CODE if res > 0 => cqueue::buffer_select(flags).and_then(|bid| {
-            manager.array.buffer_ring.as_mut().and_then(|buffer_ring| buffer_ring.use_buffer(bid, res as usize))
+            manager
+                .array
+                .buffer_ring
+                .as_mut()
+                .and_then(|buffer_ring| buffer_ring.use_buffer(bid, res as usize))
         }),
         opcode::Writev::CODE => {
             if let Some((mut buffers, mut iovecs)) = manager.array.writes.remove(&key) {
@@ -104,7 +115,9 @@ fn complete(manager: &mut ScheduledExecutorService, res: i32, flags: u32, user_d
                 manager.array.iovecs.push(iovecs);
                 buffer::advance(&mut buffers, res.max(0) as usize);
                 if res > 0 && !buffers.is_empty() {
-                    manager.handle_event(key, |handle, manager| manager.write(&handle.socket(), buffers).is_ok());
+                    manager.handle_event(key, |handle, manager| {
+                        manager.write(&handle.socket(), buffers).is_ok()
+                    });
                     return;
                 }
                 buffers.clear();
@@ -123,17 +136,27 @@ fn complete(manager: &mut ScheduledExecutorService, res: i32, flags: u32, user_d
     } else {
         Ok(Event::IoUring(event::Event::new(opcode, res, buffer, more)))
     };
-    manager.handle_event(key, |handle, manager| matches!(handle.handle(manager, data), Ok(true)));
+    manager.handle_event(key, |handle, manager| {
+        matches!(handle.handle(manager, data), Ok(true))
+    });
 }
 
 impl ScheduledExecutorService {
     pub(crate) fn read<S: AsRawFd>(&mut self, socket: &S) -> io::Result<()> {
         let port = ring(&self.port)?;
         if self.array.buffer_ring.is_none() {
-            let entries = self.array.buffer_ring_entries.ok_or(io::ErrorKind::Unsupported)?;
-            self.array.buffer_ring = Some(handle::uring::BufferRing::new(&self.port, entries, 16384)?);
+            let entries = self
+                .array
+                .buffer_ring_entries
+                .ok_or(io::ErrorKind::Unsupported)?;
+            self.array.buffer_ring =
+                Some(handle::uring::BufferRing::new(&self.port, entries, 16384)?);
         }
-        let buffer_ring = self.array.buffer_ring.as_ref().ok_or(io::ErrorKind::Unsupported)?;
+        let buffer_ring = self
+            .array
+            .buffer_ring
+            .as_ref()
+            .ok_or(io::ErrorKind::Unsupported)?;
         let user_data = user_data(self.socket_id, opcode::Recv::CODE);
         let fd = types::Fd(socket.as_raw_fd());
         let recv = if port.is_multishot_enabled() {
@@ -157,7 +180,12 @@ impl ScheduledExecutorService {
     /// # Errors
     ///
     /// Returns [`Unsupported`](io::ErrorKind::Unsupported) if this executor uses epoll, or the error of the queue.
-    pub fn submit_request(&mut self, entry: squeue::Entry, opcode: u8, request: Box<dyn Request>) -> io::Result<()> {
+    pub fn submit_request(
+        &mut self,
+        entry: squeue::Entry,
+        opcode: u8,
+        request: Box<dyn Request>,
+    ) -> io::Result<()> {
         let port = ring(&self.port)?;
         let user_data = user_data(self.socket_id, opcode) | self.array.next_slot() as u64;
         port.enqueue_sqe(entry.user_data(user_data))?;
@@ -172,24 +200,40 @@ impl ScheduledExecutorService {
 
     pub(crate) fn unread(&mut self) -> io::Result<()> {
         let port = ring(&self.port)?;
-        let cancel = opcode::AsyncCancel2::new(types::CancelBuilder::user_data(user_data(self.socket_id, opcode::Recv::CODE)));
-        port.enqueue_sqe(cancel.build().user_data(user_data(DISPATCH, opcode::AsyncCancel2::CODE)))
+        let cancel = opcode::AsyncCancel2::new(types::CancelBuilder::user_data(user_data(
+            self.socket_id,
+            opcode::Recv::CODE,
+        )));
+        port.enqueue_sqe(
+            cancel
+                .build()
+                .user_data(user_data(DISPATCH, opcode::AsyncCancel2::CODE)),
+        )
     }
 
-    pub(crate) fn write<S: AsRawFd>(&mut self, socket: &S, buffers: Vec<BytesMut>) -> io::Result<()> {
+    pub(crate) fn write<S: AsRawFd>(
+        &mut self,
+        socket: &S,
+        buffers: Vec<BytesMut>,
+    ) -> io::Result<()> {
         let port = ring(&self.port)?;
         let mut iovecs = self.array.iovecs.pop().unwrap_or_default();
-        iovecs.extend(
-            buffers
-                .iter()
-                .take(1024)
-                // SAFETY: The slices point into the heap of the buffers, which does not move with them. The buffers
-                // are kept in `writes` together with the slices, and are not changed or dropped until the write has
-                // completed.
-                .map(|buffer| IoSlice::new(unsafe { slice::from_raw_parts(buffer.as_ptr(), buffer.len()) })),
+        iovecs.extend(buffers.iter().take(1024).map(|buffer| {
+            // SAFETY: The slices point into the heap of the buffers, which does not move with them. The
+            // buffers are kept in `writes` together with the slices, and are not changed or dropped until
+            // the write has completed.
+            IoSlice::new(unsafe { slice::from_raw_parts(buffer.as_ptr(), buffer.len()) })
+        }));
+        let writev = opcode::Writev::new(
+            types::Fd(socket.as_raw_fd()),
+            iovecs.as_ptr().cast(),
+            iovecs.len() as u32,
         );
-        let writev = opcode::Writev::new(types::Fd(socket.as_raw_fd()), iovecs.as_ptr().cast(), iovecs.len() as u32);
-        port.enqueue_sqe(writev.build().user_data(user_data(self.socket_id, opcode::Writev::CODE)))?;
+        port.enqueue_sqe(
+            writev
+                .build()
+                .user_data(user_data(self.socket_id, opcode::Writev::CODE)),
+        )?;
         self.array.writes.insert(self.socket_id, (buffers, iovecs));
         self.array.response_total += 1;
         Ok(())
@@ -197,9 +241,17 @@ impl ScheduledExecutorService {
 
     pub(crate) fn accept(&mut self, listener: &TcpListener) -> io::Result<()> {
         let port = ring(&self.port)?;
-        let accept = opcode::Accept::new(types::Fd(listener.as_raw_fd()), ptr::null_mut(), ptr::null_mut())
-            .flags(SocketFlags::CLOEXEC.bits() as i32);
-        port.enqueue_sqe(accept.build().user_data(user_data(self.socket_id, opcode::Accept::CODE)))?;
+        let accept = opcode::Accept::new(
+            types::Fd(listener.as_raw_fd()),
+            ptr::null_mut(),
+            ptr::null_mut(),
+        )
+        .flags(SocketFlags::CLOEXEC.bits() as i32);
+        port.enqueue_sqe(
+            accept
+                .build()
+                .user_data(user_data(self.socket_id, opcode::Accept::CODE)),
+        )?;
         self.array.response_total += 1;
         Ok(())
     }
@@ -207,8 +259,16 @@ impl ScheduledExecutorService {
     pub(crate) fn connect(&mut self, stream: &TcpStream, address: &SocketAddr) -> io::Result<()> {
         let port = ring(&self.port)?;
         let address = Box::new(SockAddr::from(*address));
-        let connect = opcode::Connect::new(types::Fd(stream.as_raw_fd()), address.as_ptr().cast(), address.len());
-        port.enqueue_sqe(connect.build().user_data(user_data(self.socket_id, opcode::Connect::CODE)))?;
+        let connect = opcode::Connect::new(
+            types::Fd(stream.as_raw_fd()),
+            address.as_ptr().cast(),
+            address.len(),
+        );
+        port.enqueue_sqe(
+            connect
+                .build()
+                .user_data(user_data(self.socket_id, opcode::Connect::CODE)),
+        )?;
         self.array.addresses.insert(self.socket_id, address);
         self.array.response_total += 1;
         Ok(())
@@ -221,8 +281,14 @@ impl ScheduledExecutorService {
     /// Returns [`Unsupported`](io::ErrorKind::Unsupported) if this executor uses epoll, or the error of the queue.
     pub fn cancel<S: AsRawFd>(&mut self, socket: &S) -> io::Result<()> {
         let port = ring(&self.port)?;
-        let cancel = opcode::AsyncCancel2::new(types::CancelBuilder::fd(types::Fd(socket.as_raw_fd())).all());
-        port.enqueue_sqe(cancel.build().user_data(user_data(DISPATCH, opcode::AsyncCancel2::CODE)))?;
+        let cancel = opcode::AsyncCancel2::new(
+            types::CancelBuilder::fd(types::Fd(socket.as_raw_fd())).all(),
+        );
+        port.enqueue_sqe(
+            cancel
+                .build()
+                .user_data(user_data(DISPATCH, opcode::AsyncCancel2::CODE)),
+        )?;
         port.submit().map(|_| ())
     }
 }
@@ -252,7 +318,11 @@ mod tests {
             manager.accept(&self.listener).map(|_| true)
         }
 
-        fn handle(&mut self, manager: &mut ScheduledExecutorService, data: io::Result<Event>) -> io::Result<bool> {
+        fn handle(
+            &mut self,
+            manager: &mut ScheduledExecutorService,
+            data: io::Result<Event>,
+        ) -> io::Result<bool> {
             let Event::IoUring(packet) = data? else {
                 return Ok(false);
             };
@@ -280,7 +350,11 @@ mod tests {
             manager.read(&self.stream).map(|_| true)
         }
 
-        fn handle(&mut self, manager: &mut ScheduledExecutorService, data: io::Result<Event>) -> io::Result<bool> {
+        fn handle(
+            &mut self,
+            manager: &mut ScheduledExecutorService,
+            data: io::Result<Event>,
+        ) -> io::Result<bool> {
             let Event::IoUring(packet) = data? else {
                 return Ok(false);
             };
@@ -324,18 +398,35 @@ mod tests {
 
         fn on_registered(&mut self, manager: &mut ScheduledExecutorService) -> io::Result<bool> {
             if self.pending {
-                let poll = opcode::PollAdd::new(types::Fd(self.listener.as_raw_fd()), rustix::event::PollFlags::IN.bits() as u32);
-                manager.submit_request(poll.build(), opcode::PollAdd::CODE, Box::new(Probe)).map(|_| true)
+                let poll = opcode::PollAdd::new(
+                    types::Fd(self.listener.as_raw_fd()),
+                    rustix::event::PollFlags::IN.bits() as u32,
+                );
+                manager
+                    .submit_request(poll.build(), opcode::PollAdd::CODE, Box::new(Probe))
+                    .map(|_| true)
             } else {
-                manager.submit_request(opcode::Nop::new().build(), opcode::Nop::CODE, Box::new(Probe)).map(|_| true)
+                manager
+                    .submit_request(
+                        opcode::Nop::new().build(),
+                        opcode::Nop::CODE,
+                        Box::new(Probe),
+                    )
+                    .map(|_| true)
             }
         }
 
-        fn handle(&mut self, _manager: &mut ScheduledExecutorService, data: io::Result<Event>) -> io::Result<bool> {
+        fn handle(
+            &mut self,
+            _manager: &mut ScheduledExecutorService,
+            data: io::Result<Event>,
+        ) -> io::Result<bool> {
             let Event::IoUring(packet) = data? else {
                 return Ok(false);
             };
-            self.sender.send(packet.into_request::<Probe>().is_some()).ok();
+            self.sender
+                .send(packet.into_request::<Probe>().is_some())
+                .ok();
             Ok(true)
         }
     }
@@ -352,7 +443,13 @@ mod tests {
         let mut manager = manager();
         let (sender, receiver) = mpsc::channel();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        manager.register(Box::new(QueueChannel { listener, sender, pending: false })).unwrap();
+        manager
+            .register(Box::new(QueueChannel {
+                listener,
+                sender,
+                pending: false,
+            }))
+            .unwrap();
 
         manager.run_worker().unwrap();
 
@@ -367,7 +464,13 @@ mod tests {
         let mut manager = manager();
         let (sender, _receiver) = mpsc::channel();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        manager.register(Box::new(QueueChannel { listener, sender, pending: true })).unwrap();
+        manager
+            .register(Box::new(QueueChannel {
+                listener,
+                sender,
+                pending: true,
+            }))
+            .unwrap();
         assert_eq!(manager.array.requests.len(), 1);
 
         manager.close();
@@ -382,7 +485,9 @@ mod tests {
         assert!(manager.array.buffer_ring.is_none());
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
-        manager.register(Box::new(AcceptChannel { listener })).unwrap();
+        manager
+            .register(Box::new(AcceptChannel { listener }))
+            .unwrap();
 
         let client = thread::spawn(move || {
             let mut client = TcpStream::connect(address).unwrap();

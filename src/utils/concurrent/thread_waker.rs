@@ -27,7 +27,11 @@ pub struct ThreadWaker {
 }
 
 impl ThreadWaker {
-    pub(crate) fn new(response_number: usize, sender: Sender<usize>, port: Arc<CompletionService>) -> Self {
+    pub(crate) fn new(
+        response_number: usize,
+        sender: Sender<usize>,
+        port: Arc<CompletionService>,
+    ) -> Self {
         Self {
             response_number,
             sender,

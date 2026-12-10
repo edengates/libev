@@ -15,7 +15,9 @@
  */
 
 use crate::SocketManager;
-use crate::utils::concurrent::{CompletableFuture, ExecutorCompletionService, ScheduledExecutorService};
+use crate::utils::concurrent::{
+    CompletableFuture, ExecutorCompletionService, ScheduledExecutorService,
+};
 use std::io;
 use std::net::{SocketAddr, TcpListener, TcpStream};
 #[cfg(target_os = "linux")]
@@ -32,16 +34,16 @@ pub(crate) mod epoll;
 #[path = "uring/mod.rs"]
 pub(crate) mod uring;
 #[cfg(target_os = "linux")]
-pub use linux::{CompletionService, EventArray};
-#[cfg(target_os = "linux")]
 pub use linux::event;
+#[cfg(target_os = "linux")]
+pub use linux::{CompletionService, EventArray};
 #[cfg(any(target_os = "macos", target_os = "freebsd"))]
 #[path = "kqueue/mod.rs"]
 pub(crate) mod kqueue;
 #[cfg(any(target_os = "macos", target_os = "freebsd"))]
-pub use kqueue::{CompletionService, EventArray};
-#[cfg(any(target_os = "macos", target_os = "freebsd"))]
 pub use kqueue::event;
+#[cfg(any(target_os = "macos", target_os = "freebsd"))]
+pub use kqueue::{CompletionService, EventArray};
 /// An operation that has completed or an event of a socket, or the error it has failed with.
 pub type Completion = io::Result<event::Event>;
 #[path = "option.rs"]
@@ -67,8 +69,8 @@ pub(crate) const WRITABLE: u32 = 2;
 #[cfg(target_os = "linux")]
 mod linux {
     use super::{epoll, uring};
-    use crate::utils::concurrent::ScheduledExecutorService;
     use crate::handle::Request;
+    use crate::utils::concurrent::ScheduledExecutorService;
     use bytes::BytesMut;
     use rustc_hash::FxHashMap;
     use rustix::event::epoll::{self as poll, EventData, EventFlags};
@@ -116,7 +118,12 @@ mod linux {
         /// Returns a new factory that creates io_uring instances, or epoll instances if io_uring is not available.
         pub fn new_factory() -> fn(u32) -> io::Result<Self> {
             |entries| match uring::CompletionService::new_factory()(entries) {
-                Err(error) if matches!(error.kind(), io::ErrorKind::Unsupported | io::ErrorKind::PermissionDenied) => {
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::Unsupported | io::ErrorKind::PermissionDenied
+                    ) =>
+                {
                     epoll::CompletionService::new_factory()(entries)
                 }
                 result => result,
@@ -166,13 +173,20 @@ mod linux {
     impl EventArray {
         pub(crate) fn new(port: &Arc<CompletionService>, capacity: usize) -> Self {
             let buffer_ring_entries = match &**port {
-                CompletionService::IoUring(ring) => {
-                    ring.enable().ok().map(|_| capacity.clamp(2, 1 << 15).next_power_of_two() as u16)
-                }
+                CompletionService::IoUring(ring) => ring
+                    .enable()
+                    .ok()
+                    .map(|_| capacity.clamp(2, 1 << 15).next_power_of_two() as u16),
                 CompletionService::Epoll(_) => None,
             };
             Self {
-                entries: vec![poll::Event { flags: EventFlags::empty(), data: EventData::new_u64(0) }; capacity.max(1)],
+                entries: vec![
+                    poll::Event {
+                        flags: EventFlags::empty(),
+                        data: EventData::new_u64(0)
+                    };
+                    capacity.max(1)
+                ],
                 response_total: 0,
                 buffer_ring: None,
                 buffer_ring_entries,
@@ -216,7 +230,9 @@ mod linux {
         /// Returns [`Unsupported`](io::ErrorKind::Unsupported) if this executor uses io_uring.
         pub fn submit<S: AsFd>(&mut self, socket: &S, flags: u32) -> io::Result<()> {
             match &*self.port {
-                CompletionService::Epoll(port) => epoll::submit(port, self.socket_id, socket, flags),
+                CompletionService::Epoll(port) => {
+                    epoll::submit(port, self.socket_id, socket, flags)
+                }
                 CompletionService::IoUring(_) => Err(io::ErrorKind::Unsupported.into()),
             }
         }
@@ -229,16 +245,25 @@ mod linux {
             }
         }
     }
-
 }
 
 #[cfg(target_os = "linux")]
-pub(crate) fn submit<S: AsFd>(manager: &mut ScheduledExecutorService, socket: &S, flags: u32, _flag: u32) -> io::Result<()> {
+pub(crate) fn submit<S: AsFd>(
+    manager: &mut ScheduledExecutorService,
+    socket: &S,
+    flags: u32,
+    _flag: u32,
+) -> io::Result<()> {
     manager.submit(socket, flags)
 }
 
 #[cfg(any(target_os = "macos", target_os = "freebsd"))]
-pub(crate) fn submit<S: AsRawFd>(manager: &mut ScheduledExecutorService, socket: &S, flags: u32, flag: u32) -> io::Result<()> {
+pub(crate) fn submit<S: AsRawFd>(
+    manager: &mut ScheduledExecutorService,
+    socket: &S,
+    flags: u32,
+    flag: u32,
+) -> io::Result<()> {
     let filter = if flag == WRITABLE {
         rustix::event::kqueue::EventFilter::Write
     } else {
@@ -252,10 +277,15 @@ pub(crate) fn as_socket(stream: &TcpStream) -> BorrowedSocket<'_> {
     stream.as_fd()
 }
 
-pub(crate) fn bind(pool: &ExecutorCompletionService, listener: TcpListener, socket_manager: SocketManager) -> Receiver<io::Result<()>> {
+pub(crate) fn bind(
+    pool: &ExecutorCompletionService,
+    listener: TcpListener,
+    socket_manager: SocketManager,
+) -> Receiver<io::Result<()>> {
     #[cfg(target_os = "linux")]
     if pool.port().is_io_uring() {
-        return pool.register(move || Box::new(uring::ServerSocketChannel::new(listener, socket_manager)));
+        return pool
+            .register(move || Box::new(uring::ServerSocketChannel::new(listener, socket_manager)));
     }
     pool.register(move || Box::new(ServerSocketChannel::new(listener, socket_manager)))
 }
@@ -269,12 +299,30 @@ pub(crate) fn connect(
 ) -> Receiver<io::Result<()>> {
     #[cfg(target_os = "linux")]
     if pool.port().is_io_uring() {
-        return pool.register(move || Box::new(uring::SocketChannel::connect(socket, address, socket_manager, connection)));
+        return pool.register(move || {
+            Box::new(uring::SocketChannel::connect(
+                socket,
+                address,
+                socket_manager,
+                connection,
+            ))
+        });
     }
-    pool.register(move || Box::new(SocketChannel::connect(socket, address, socket_manager, connection)))
+    pool.register(move || {
+        Box::new(SocketChannel::connect(
+            socket,
+            address,
+            socket_manager,
+            connection,
+        ))
+    })
 }
 
-pub(crate) fn register(pool: &ExecutorCompletionService, stream: TcpStream, socket_manager: SocketManager) -> Receiver<io::Result<()>> {
+pub(crate) fn register(
+    pool: &ExecutorCompletionService,
+    stream: TcpStream,
+    socket_manager: SocketManager,
+) -> Receiver<io::Result<()>> {
     #[cfg(target_os = "linux")]
     if pool.port().is_io_uring() {
         return pool.register(move || Box::new(uring::SocketChannel::new(stream, socket_manager)));

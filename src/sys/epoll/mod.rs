@@ -14,8 +14,8 @@
  * limitations under the License.
  */
 
-pub(crate) mod event;
 mod completion_service;
+pub(crate) mod event;
 pub use completion_service::CompletionService;
 mod scheduled_executor_service;
 pub(crate) use scheduled_executor_service::{run_worker, submit};

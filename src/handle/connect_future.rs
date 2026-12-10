@@ -14,7 +14,6 @@
  * limitations under the License.
  */
 
-
 use crate::utils::concurrent::CompletableFuture;
 use std::io;
 
@@ -56,7 +55,10 @@ impl ConnectFuture {
 impl Drop for ConnectFuture {
     fn drop(&mut self) {
         if let Some(connection) = self.0.take() {
-            let error = io::Error::new(io::ErrorKind::ConnectionAborted, "closed before the connection was established");
+            let error = io::Error::new(
+                io::ErrorKind::ConnectionAborted,
+                "closed before the connection was established",
+            );
             connection.fail(error);
         }
     }
@@ -87,7 +89,10 @@ mod tests {
     fn failed() {
         let (mut pending, connection) = pending();
         pending.failed(&io::Error::new(io::ErrorKind::ConnectionRefused, "refused"));
-        assert_eq!(connection.outcome(), Some(Outcome::Failure(io::ErrorKind::ConnectionRefused)));
+        assert_eq!(
+            connection.outcome(),
+            Some(Outcome::Failure(io::ErrorKind::ConnectionRefused))
+        );
         assert_eq!(connection.get().unwrap_err().to_string(), "refused");
     }
 
@@ -95,7 +100,10 @@ mod tests {
     fn dropped() {
         let (pending, connection) = pending();
         drop(pending);
-        assert_eq!(connection.outcome(), Some(Outcome::Failure(io::ErrorKind::ConnectionAborted)));
+        assert_eq!(
+            connection.outcome(),
+            Some(Outcome::Failure(io::ErrorKind::ConnectionAborted))
+        );
     }
 
     #[test]

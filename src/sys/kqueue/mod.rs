@@ -14,8 +14,8 @@
  * limitations under the License.
  */
 
-pub mod event;
 mod completion_service;
+pub mod event;
 pub use completion_service::CompletionService;
 mod scheduled_executor_service;
 pub use scheduled_executor_service::EventArray;

@@ -73,12 +73,16 @@ mod tests {
         let action = completed(Ok(2)).on_error_flat_map(|_| completed(Ok(0)));
         assert_eq!(action.complete().unwrap(), 2);
 
-        let action = completed(Err(io::ErrorKind::BrokenPipe.into())).on_error_flat_map(|_| completed(Ok(0)));
+        let action = completed(Err(io::ErrorKind::BrokenPipe.into()))
+            .on_error_flat_map(|_| completed(Ok(0)));
         assert_eq!(action.complete().unwrap(), 0);
 
-        let action =
-            completed(Err(io::ErrorKind::BrokenPipe.into())).on_error_flat_map(|_| completed(Err(io::ErrorKind::TimedOut.into())));
-        assert_eq!(action.complete().unwrap_err().kind(), io::ErrorKind::TimedOut);
+        let action = completed(Err(io::ErrorKind::BrokenPipe.into()))
+            .on_error_flat_map(|_| completed(Err(io::ErrorKind::TimedOut.into())));
+        assert_eq!(
+            action.complete().unwrap_err().kind(),
+            io::ErrorKind::TimedOut
+        );
     }
 
     #[test]

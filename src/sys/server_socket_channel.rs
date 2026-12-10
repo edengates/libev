@@ -43,7 +43,12 @@ impl ServerSocketChannel {
     }
 
     fn submit(&self, manager: &mut ScheduledExecutorService, is_enabled: bool) -> io::Result<()> {
-        handle::submit(manager, &self.listener, if is_enabled { READABLE } else { 0 }, READABLE)
+        handle::submit(
+            manager,
+            &self.listener,
+            if is_enabled { READABLE } else { 0 },
+            READABLE,
+        )
     }
 }
 
@@ -57,7 +62,11 @@ impl SocketHandler for ServerSocketChannel {
         Ok(true)
     }
 
-    fn handle(&mut self, manager: &mut ScheduledExecutorService, data: io::Result<Event>) -> io::Result<bool> {
+    fn handle(
+        &mut self,
+        manager: &mut ScheduledExecutorService,
+        data: io::Result<Event>,
+    ) -> io::Result<bool> {
         data?;
         for _ in 0..self.socket_manager.concurrency() {
             match socket::accept(&self.listener) {
@@ -71,7 +80,8 @@ impl SocketHandler for ServerSocketChannel {
                     warn!(error:% = error; "Reconnect failed! Next attempt in {}s", self.reconnect_delay.as_secs());
                     self.submit(manager, false)?;
                     manager.retry(self.reconnect_delay);
-                    self.reconnect_delay = (self.reconnect_delay * 2).min(self.socket_manager.max_reconnect_delay());
+                    self.reconnect_delay =
+                        (self.reconnect_delay * 2).min(self.socket_manager.max_reconnect_delay());
                     return Ok(true);
                 }
             }

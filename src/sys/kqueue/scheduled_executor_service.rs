@@ -14,9 +14,9 @@
  * limitations under the License.
  */
 
-use crate::handle::kqueue::event::Event;
 use crate::handle::CompletionService;
-use crate::utils::concurrent::{ScheduledExecutorService, DISPATCH, SHUTDOWN};
+use crate::handle::kqueue::event::Event;
+use crate::utils::concurrent::{DISPATCH, SHUTDOWN, ScheduledExecutorService};
 use rustix::event::kqueue::{self, EventFilter};
 use std::io;
 use std::mem;
@@ -57,7 +57,12 @@ impl ScheduledExecutorService {
     }
 
     /// Enables or disables the `filter` of `socket` for the handler that is being handled.
-    pub fn submit<S: AsRawFd>(&mut self, socket: &S, filter: fn(RawFd) -> EventFilter, is_enabled: bool) -> io::Result<()> {
+    pub fn submit<S: AsRawFd>(
+        &mut self,
+        socket: &S,
+        filter: fn(RawFd) -> EventFilter,
+        is_enabled: bool,
+    ) -> io::Result<()> {
         self.port.modify(socket, self.socket_id, filter, is_enabled)
     }
 
@@ -67,7 +72,9 @@ impl ScheduledExecutorService {
             SHUTDOWN => self.is_shutdown = true,
             key => {
                 let packet = Event::new(entry.filter(), entry.flags());
-                self.handle_event(key, |handle, manager| matches!(handle.handle(manager, Ok(packet)), Ok(true)));
+                self.handle_event(key, |handle, manager| {
+                    matches!(handle.handle(manager, Ok(packet)), Ok(true))
+                });
             }
         }
     }

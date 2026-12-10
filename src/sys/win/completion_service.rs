@@ -41,14 +41,18 @@ impl CompletionService {
         if handle.is_null() {
             Err(io::Error::last_os_error())
         } else {
-            // SAFETY: The handle is the new port from the call above, which nothing else owns.
-            Ok(Self { handle: unsafe { OwnedHandle::from_raw_handle(handle) } })
+            Ok(Self {
+                // SAFETY: The handle is the new port from the call above, which nothing else owns.
+                handle: unsafe { OwnedHandle::from_raw_handle(handle) },
+            })
         }
     }
 
     pub(crate) fn wakeup(&self, id: usize) -> io::Result<()> {
         // SAFETY: The handle is the port that `self` owns, and there is no `OVERLAPPED` to be valid.
-        let status = unsafe { PostQueuedCompletionStatus(self.handle.as_raw_handle(), 0, id, ptr::null_mut()) };
+        let status = unsafe {
+            PostQueuedCompletionStatus(self.handle.as_raw_handle(), 0, id, ptr::null_mut())
+        };
         if status == 0 {
             Err(io::Error::last_os_error())
         } else {
@@ -84,7 +88,12 @@ impl CompletionService {
     pub(crate) fn register<S: AsRawSocket>(&self, socket: &S, id: usize) -> io::Result<()> {
         // SAFETY: The socket is borrowed for the call, and the port is the one that `self` owns.
         let handle = unsafe {
-            CreateIoCompletionPort(socket.as_raw_socket() as HANDLE, self.handle.as_raw_handle(), id, 0)
+            CreateIoCompletionPort(
+                socket.as_raw_socket() as HANDLE,
+                self.handle.as_raw_handle(),
+                id,
+                0,
+            )
         };
         if handle.is_null() {
             Err(io::Error::last_os_error())

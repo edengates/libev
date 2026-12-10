@@ -23,16 +23,25 @@ pub trait Event: GenericEvent {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::events::message::MessageReceivedEvent;
     use crate::events::channel::ChannelReadyEvent;
+    use crate::events::message::MessageReceivedEvent;
     use std::any::Any;
 
     #[test]
     fn identifier() {
-        assert_eq!(ChannelReadyEvent.identifier(), ChannelReadyEvent::IDENTIFIER);
+        assert_eq!(
+            ChannelReadyEvent.identifier(),
+            ChannelReadyEvent::IDENTIFIER
+        );
 
         let event: Box<dyn Event> = Box::new(MessageReceivedEvent::new(7u32));
         assert_eq!(event.identifier(), MessageReceivedEvent::<u32>::IDENTIFIER);
-        assert_eq!((event as Box<dyn Any>).downcast::<MessageReceivedEvent<u32>>().unwrap().message(), 7);
+        assert_eq!(
+            (event as Box<dyn Any>)
+                .downcast::<MessageReceivedEvent<u32>>()
+                .unwrap()
+                .message(),
+            7
+        );
     }
 }

@@ -41,7 +41,12 @@ impl CompletionService {
             event_fd: eventfd(0, EventfdFlags::CLOEXEC | EventfdFlags::NONBLOCK)?,
             is_shutdown: AtomicBool::new(false),
         };
-        epoll::add(&manager.epoll_fd, &manager.event_fd, EventData::new_u64(DISPATCH as u64), EventFlags::IN | EventFlags::ET)?;
+        epoll::add(
+            &manager.epoll_fd,
+            &manager.event_fd,
+            EventData::new_u64(DISPATCH as u64),
+            EventFlags::IN | EventFlags::ET,
+        )?;
         Ok(manager)
     }
 
@@ -75,7 +80,8 @@ impl CompletionService {
     }
 
     fn await_status(&self, entries: &mut [Event], timeout: u32) -> io::Result<usize> {
-        let deadline = (timeout != u32::MAX).then(|| Instant::now() + Duration::from_millis(timeout as u64));
+        let deadline =
+            (timeout != u32::MAX).then(|| Instant::now() + Duration::from_millis(timeout as u64));
         loop {
             let delay = deadline.map(|deadline| {
                 let delay = deadline.saturating_duration_since(Instant::now());
@@ -92,12 +98,32 @@ impl CompletionService {
         }
     }
 
-    pub(crate) fn register(&self, socket: &impl AsFd, id: usize, flags: EventFlags) -> io::Result<()> {
-        Ok(epoll::add(&self.epoll_fd, socket, EventData::new_u64(id as u64), flags)?)
+    pub(crate) fn register(
+        &self,
+        socket: &impl AsFd,
+        id: usize,
+        flags: EventFlags,
+    ) -> io::Result<()> {
+        Ok(epoll::add(
+            &self.epoll_fd,
+            socket,
+            EventData::new_u64(id as u64),
+            flags,
+        )?)
     }
 
-    pub(crate) fn modify(&self, socket: &impl AsFd, id: usize, flags: EventFlags) -> io::Result<()> {
-        Ok(epoll::modify(&self.epoll_fd, socket, EventData::new_u64(id as u64), flags)?)
+    pub(crate) fn modify(
+        &self,
+        socket: &impl AsFd,
+        id: usize,
+        flags: EventFlags,
+    ) -> io::Result<()> {
+        Ok(epoll::modify(
+            &self.epoll_fd,
+            socket,
+            EventData::new_u64(id as u64),
+            flags,
+        )?)
     }
 
     pub(crate) fn unregister(&self, socket: &impl AsFd) -> io::Result<()> {
@@ -111,7 +137,10 @@ mod tests {
     use std::net::{TcpListener, TcpStream};
 
     fn entries() -> [Event; 4] {
-        [Event { flags: EventFlags::empty(), data: EventData::new_u64(0) }; 4]
+        [Event {
+            flags: EventFlags::empty(),
+            data: EventData::new_u64(0),
+        }; 4]
     }
 
     #[test]
@@ -145,7 +174,13 @@ mod tests {
         assert_eq!(manager.poll(&mut entries, 1000).unwrap(), 1);
         assert_eq!({ entries[0].data }.u64(), 2);
         assert!({ entries[0].flags }.contains(EventFlags::IN));
-        manager.modify(&listener, 3, EventFlags::IN | EventFlags::RDHUP | EventFlags::ET).unwrap();
+        manager
+            .modify(
+                &listener,
+                3,
+                EventFlags::IN | EventFlags::RDHUP | EventFlags::ET,
+            )
+            .unwrap();
         manager.unregister(&listener).unwrap();
         assert!(manager.unregister(&listener).is_err());
     }

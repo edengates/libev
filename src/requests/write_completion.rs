@@ -68,7 +68,10 @@ mod tests {
     fn complete_once() {
         let results = Rc::new(RefCell::new(Vec::new()));
         let sink = Rc::clone(&results);
-        WriteCompletion::new(move |result| sink.borrow_mut().push(result.map_err(|error| error.kind()))).complete(Ok(()));
+        WriteCompletion::new(move |result| {
+            sink.borrow_mut().push(result.map_err(|error| error.kind()))
+        })
+        .complete(Ok(()));
         assert_eq!(*results.borrow(), [Ok(())]);
     }
 
@@ -76,7 +79,9 @@ mod tests {
     fn dropped_is_not_connected() {
         let results = Rc::new(RefCell::new(Vec::new()));
         let sink = Rc::clone(&results);
-        drop(WriteCompletion::new(move |result| sink.borrow_mut().push(result.map_err(|error| error.kind()))));
+        drop(WriteCompletion::new(move |result| {
+            sink.borrow_mut().push(result.map_err(|error| error.kind()))
+        }));
         assert_eq!(*results.borrow(), [Err(io::ErrorKind::NotConnected)]);
     }
 }

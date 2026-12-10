@@ -39,7 +39,12 @@ impl DelayedCompletableFuture {
 
     pub(crate) fn complete(&self) {
         self.done.store(true, Ordering::Release);
-        if let Some(waker) = self.future.lock().unwrap_or_else(PoisonError::into_inner).take() {
+        if let Some(waker) = self
+            .future
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+        {
             waker.wake();
         }
     }

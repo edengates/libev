@@ -32,17 +32,25 @@ pub struct ChannelCacheView {
 impl ChannelCacheView {
     /// Creates an immutable snapshot of the current cache state.
     pub fn to_vec<N: 'static, P: 'static>(&self) -> Vec<ThreadChannel<N, P>> {
-        self.read().values().filter_map(|channel| channel.downcast_ref().cloned()).collect()
+        self.read()
+            .values()
+            .filter_map(|channel| channel.downcast_ref().cloned())
+            .collect()
     }
 
     /// Retrieves the entity represented by the provided ID.
     pub fn element_by_id<N: 'static, P: 'static>(&self, id: u64) -> Option<ThreadChannel<N, P>> {
-        self.read().get(&id).and_then(|channel| channel.downcast_ref().cloned())
+        self.read()
+            .get(&id)
+            .and_then(|channel| channel.downcast_ref().cloned())
     }
 
     /// Performs the given action for each element of the cache until all elements have been processed.
     pub fn for_each<N: 'static, P: 'static, F: FnMut(&ThreadChannel<N, P>)>(&self, action: F) {
-        self.read().values().filter_map(|channel| channel.downcast_ref()).for_each(action);
+        self.read()
+            .values()
+            .filter_map(|channel| channel.downcast_ref())
+            .for_each(action);
     }
 
     /// The current size of this cache.
@@ -56,11 +64,17 @@ impl ChannelCacheView {
     }
 
     pub(crate) fn add(&self, id: u64, channel: Box<dyn Any + Send + Sync>) {
-        self.channels.write().unwrap_or_else(PoisonError::into_inner).insert(id, channel);
+        self.channels
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(id, channel);
     }
 
     pub(crate) fn remove(&self, id: u64) {
-        self.channels.write().unwrap_or_else(PoisonError::into_inner).remove(&id);
+        self.channels
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&id);
     }
 
     fn read(&self) -> RwLockReadGuard<'_, FxHashMap<u64, Box<dyn Any + Send + Sync>>> {

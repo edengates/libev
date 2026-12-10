@@ -87,7 +87,9 @@ impl Dispatcher {
         if self.woken.swap(true, Ordering::SeqCst) {
             return Ok(());
         }
-        self.port.wakeup(DISPATCH).inspect_err(|_| self.woken.store(false, Ordering::SeqCst))
+        self.port
+            .wakeup(DISPATCH)
+            .inspect_err(|_| self.woken.store(false, Ordering::SeqCst))
     }
 
     /// Lets the next dispatched task wake up the executor again.
@@ -115,7 +117,10 @@ mod tests {
         dispatcher.reset();
         assert!(!dispatcher.woken.load(Ordering::SeqCst));
         drop(receiver);
-        assert_eq!(dispatcher.dispatch(Box::new(|_| ())).unwrap_err().kind(), io::ErrorKind::BrokenPipe);
+        assert_eq!(
+            dispatcher.dispatch(Box::new(|_| ())).unwrap_err().kind(),
+            io::ErrorKind::BrokenPipe
+        );
         assert_eq!(dispatcher.tasks_queued(), 2);
         assert!(!dispatcher.woken.load(Ordering::SeqCst));
     }

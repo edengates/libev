@@ -61,17 +61,26 @@ where
         let success = Rc::new(Cell::new(Some(success)));
         let failure = Rc::new(Cell::new(Some(failure)));
         let count = Rc::new(Cell::new(0));
-        if let Err(error) = self.action.queue(done(&count, &success), fail(&success, &failure)) {
+        if let Err(error) = self
+            .action
+            .queue(done(&count, &success), fail(&success, &failure))
+        {
             fail(&success, &failure)(error);
         }
-        if let Err(error) = self.other.queue(done(&count, &success), fail(&success, &failure)) {
+        if let Err(error) = self
+            .other
+            .queue(done(&count, &success), fail(&success, &failure))
+        {
             fail(&success, &failure)(error);
         }
         Ok(())
     }
 }
 
-fn done<V, S: FnOnce(())>(count: &Rc<Cell<u8>>, success: &Rc<Cell<Option<S>>>) -> impl FnOnce(V) + use<V, S> {
+fn done<V, S: FnOnce(())>(
+    count: &Rc<Cell<u8>>,
+    success: &Rc<Cell<Option<S>>>,
+) -> impl FnOnce(V) + use<V, S> {
     let count = Rc::clone(count);
     let success = catcher(success);
     move |_| {
@@ -106,10 +115,16 @@ mod tests {
         assert!(completed(Ok(1)).and(completed(Ok(2))).complete().is_ok());
 
         let action = completed(Err(io::ErrorKind::BrokenPipe.into())).and(completed(Ok(2)));
-        assert_eq!(action.complete().unwrap_err().kind(), io::ErrorKind::BrokenPipe);
+        assert_eq!(
+            action.complete().unwrap_err().kind(),
+            io::ErrorKind::BrokenPipe
+        );
 
         let action = completed(Ok(1)).and(completed(Err(io::ErrorKind::TimedOut.into())));
-        assert_eq!(action.complete().unwrap_err().kind(), io::ErrorKind::TimedOut);
+        assert_eq!(
+            action.complete().unwrap_err().kind(),
+            io::ErrorKind::TimedOut
+        );
     }
 
     #[test]
@@ -122,9 +137,21 @@ mod tests {
         assert_eq!(*succeeded.borrow(), [()]);
 
         for (first, second, expected) in [
-            (Err(io::ErrorKind::BrokenPipe), Ok(()), io::ErrorKind::BrokenPipe),
-            (Ok(()), Err(io::ErrorKind::TimedOut), io::ErrorKind::TimedOut),
-            (Err(io::ErrorKind::BrokenPipe), Err(io::ErrorKind::TimedOut), io::ErrorKind::BrokenPipe),
+            (
+                Err(io::ErrorKind::BrokenPipe),
+                Ok(()),
+                io::ErrorKind::BrokenPipe,
+            ),
+            (
+                Ok(()),
+                Err(io::ErrorKind::TimedOut),
+                io::ErrorKind::TimedOut,
+            ),
+            (
+                Err(io::ErrorKind::BrokenPipe),
+                Err(io::ErrorKind::TimedOut),
+                io::ErrorKind::BrokenPipe,
+            ),
         ] {
             let (failed, on_failure) = recorder();
             completed(first.map(|_| 1).map_err(io::Error::from))
