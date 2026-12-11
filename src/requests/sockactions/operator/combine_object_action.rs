@@ -94,7 +94,7 @@ fn done<V, S: FnOnce(())>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::requests::sockactions::operator::recorder;
+    use crate::requests::sockactions::operator::captor;
 
     struct CompletedSocketAction {
         result: io::Result<u32>,
@@ -129,12 +129,12 @@ mod tests {
 
     #[test]
     fn queue() {
-        let (succeeded, on_success) = recorder();
+        let (succeeded, on_success) = captor();
         completed(Ok(1))
             .and(completed(Ok(2)))
             .queue(on_success, |_| panic!())
             .unwrap();
-        assert_eq!(*succeeded.borrow(), [()]);
+        assert_eq!(*succeeded.all_values(), [()]);
 
         for (first, second, expected) in [
             (
@@ -153,12 +153,12 @@ mod tests {
                 io::ErrorKind::BrokenPipe,
             ),
         ] {
-            let (failed, on_failure) = recorder();
+            let (failed, on_failure) = captor();
             completed(first.map(|_| 1).map_err(io::Error::from))
                 .and(completed(second.map(|_| 2).map_err(io::Error::from)))
                 .queue(|_| panic!(), move |error| on_failure(error.kind()))
                 .unwrap();
-            assert_eq!(*failed.borrow(), [expected]);
+            assert_eq!(*failed.all_values(), [expected]);
         }
     }
 }

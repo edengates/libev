@@ -62,7 +62,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::requests::sockactions::operator::recorder;
+    use crate::requests::sockactions::operator::captor;
 
     struct CompletedSocketAction {
         result: io::Result<u32>,
@@ -91,20 +91,20 @@ mod tests {
 
     #[test]
     fn queue() {
-        let (received, on_success) = recorder();
+        let (received, on_success) = captor();
         CompletedSocketAction { result: Ok(2) }
             .map(|value| value.to_string())
             .queue(on_success, |_| panic!())
             .unwrap();
-        assert_eq!(*received.borrow(), ["2"]);
+        assert_eq!(*received.all_values(), ["2"]);
 
-        let (failed, on_failure) = recorder();
+        let (failed, on_failure) = captor();
         CompletedSocketAction {
             result: Err(io::ErrorKind::BrokenPipe.into()),
         }
         .map(|value| value.to_string())
         .queue(|_| panic!(), move |error| on_failure(error.kind()))
         .unwrap();
-        assert_eq!(*failed.borrow(), [io::ErrorKind::BrokenPipe]);
+        assert_eq!(*failed.all_values(), [io::ErrorKind::BrokenPipe]);
     }
 }

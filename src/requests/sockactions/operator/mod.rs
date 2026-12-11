@@ -59,10 +59,22 @@ pub(crate) fn fail<S, F: FnOnce(io::Error)>(
     }
 }
 
-/// A callback that records what it was called with, for the tests of the operators.
+/// The values that a callback was called with, for the tests of the operators.
 #[cfg(test)]
-pub(crate) fn recorder<T: 'static>() -> (Rc<std::cell::RefCell<Vec<T>>>, impl FnOnce(T) + 'static) {
-    let values = Rc::new(std::cell::RefCell::new(Vec::new()));
+pub(crate) struct ArgumentCaptor<T>(std::cell::RefCell<Vec<T>>);
+
+#[cfg(test)]
+impl<T> ArgumentCaptor<T> {
+    /// Returns all captured values.
+    pub(crate) fn all_values(&self) -> std::cell::Ref<'_, Vec<T>> {
+        self.0.borrow()
+    }
+}
+
+/// A callback that captures what it was called with, for the tests of the operators.
+#[cfg(test)]
+pub(crate) fn captor<T: 'static>() -> (Rc<ArgumentCaptor<T>>, impl FnOnce(T) + 'static) {
+    let values = Rc::new(ArgumentCaptor(std::cell::RefCell::default()));
     let sink = Rc::clone(&values);
-    (values, move |value| sink.borrow_mut().push(value))
+    (values, move |value| sink.0.borrow_mut().push(value))
 }

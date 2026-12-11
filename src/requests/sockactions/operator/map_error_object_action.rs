@@ -61,7 +61,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::requests::sockactions::operator::recorder;
+    use crate::requests::sockactions::operator::captor;
 
     struct CompletedSocketAction {
         result: io::Result<String>,
@@ -94,12 +94,12 @@ mod tests {
             (Ok(String::from("sent")), "sent"),
             (Err(io::ErrorKind::BrokenPipe.into()), "fallback"),
         ] {
-            let (received, on_success) = recorder();
+            let (received, on_success) = captor();
             completed(result)
                 .on_error_map(|_| String::from("fallback"))
                 .queue(on_success, |_| panic!())
                 .unwrap();
-            assert_eq!(*received.borrow(), [expected]);
+            assert_eq!(*received.all_values(), [expected]);
         }
     }
 }
