@@ -47,9 +47,9 @@ type PipelineFactory<P> = Arc<
 
 /// Used to create new instances of [`SocketManager`].
 pub struct DefaultSocketManagerBuilder<P = Rc<BufferedSink>> {
-    socket_pool: Option<ScheduledThreadPoolExecutor>,
+    pub(crate) socket_pool: Option<ScheduledThreadPoolExecutor>,
     worker_pool: Option<ScheduledThreadPoolExecutor>,
-    factory: PipelineFactory<P>,
+    pub(crate) factory: PipelineFactory<P>,
     listeners: usize,
     backlog: i32,
     concurrency: usize,

@@ -15,5 +15,7 @@
  */
 
 //! Concrete channel types.
+mod detached_channel;
+pub use detached_channel::DetachedChannel;
 mod thread_channel;
 pub use thread_channel::ThreadChannel;
