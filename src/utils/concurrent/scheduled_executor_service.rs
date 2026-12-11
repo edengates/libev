@@ -243,7 +243,7 @@ impl ScheduledExecutorService {
     /// Nothing happens if the channel is not reachable or is not of type `C`.
     pub fn execute_channel<C, F>(&mut self, id: u64, position: usize, action: F)
     where
-        C: 'static,
+        C: Clone + 'static,
         F: FnOnce(&mut C),
     {
         let Some((key, channel)) = self
@@ -253,13 +253,13 @@ impl ScheduledExecutorService {
         else {
             return;
         };
-        if let Some(channel) = channel
+        if let Some(mut channel) = channel
             .channels()
-            .borrow_mut()
-            .get_mut(position)
-            .and_then(|channel| channel.downcast_mut())
+            .get(position)
+            .and_then(|channel| channel.downcast_ref::<C>())
+            .cloned()
         {
-            action(channel);
+            action(&mut channel);
         }
         self.handle_event(key, |handle, manager| {
             channel.wake(manager);

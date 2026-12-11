@@ -21,6 +21,7 @@ use crate::events::GenericEvent;
 use crate::events::message::MessageReceivedEvent;
 use crate::requests::Parent;
 use crate::utils::Buffer;
+use crate::utils::cache::ChannelCacheView;
 use bytes::BytesMut;
 use futures_core::future::LocalBoxFuture;
 use std::any::Any;
@@ -35,14 +36,41 @@ pub enum Payload<T> {
     Event(usize, Box<dyn GenericEvent>),
 }
 
-pub type EventQueue<T> = Rc<RefCell<VecDeque<Payload<T>>>>;
+type Payloads<T> = VecDeque<Payload<T>>;
+
+/// Queues the events of a channel until its next listener handles them.
+pub struct EventQueue<T> {
+    events: RefCell<Payloads<T>>,
+}
+
+impl<T> EventQueue<T> {
+    pub(crate) fn push_back(&self, payload: Payload<T>) {
+        self.events.borrow_mut().push_back(payload);
+    }
+
+    pub(crate) fn pop_front(&self) -> Option<Payload<T>> {
+        self.events.borrow_mut().pop_front()
+    }
+
+    pub(crate) fn clear(&self) {
+        self.events.borrow_mut().clear();
+    }
+}
+
+impl<T> Default for EventQueue<T> {
+    fn default() -> Self {
+        Self {
+            events: RefCell::default(),
+        }
+    }
+}
 
 pub type EventManagerProvider = Arc<
     dyn Fn(
             &SocketManager,
             &Rc<RefCell<Buffer>>,
             &ThreadChannel<BytesMut, BytesMut>,
-            &EventQueue<BytesMut>,
+            &Rc<EventQueue<BytesMut>>,
         ) -> Rc<dyn EventManagerProxy>
         + Send
         + Sync,
@@ -61,7 +89,7 @@ pub trait EventManager: 'static {
 
     fn channels(&self, channels: &mut Vec<Box<dyn Any>>);
 
-    fn thread_channel(&self) -> Box<dyn Any + Send + Sync>;
+    fn cache(&self, view: &ChannelCacheView);
 
     async fn handle(&mut self) -> io::Result<bool>;
 
@@ -71,7 +99,7 @@ pub trait EventManager: 'static {
 pub trait EventManagerProxy {
     fn channels(&self) -> Vec<Box<dyn Any>>;
 
-    fn thread_channel(&self) -> Box<dyn Any + Send + Sync>;
+    fn cache(&self, view: &ChannelCacheView);
 
     fn handle(self: Rc<Self>, channel: Rc<BufferedChannelMixin>) -> LocalBoxFuture<'static, ()>;
 }
@@ -83,8 +111,8 @@ impl<P: EventManager> EventManagerProxy for RefCell<P> {
         channels
     }
 
-    fn thread_channel(&self) -> Box<dyn Any + Send + Sync> {
-        self.borrow().thread_channel()
+    fn cache(&self, view: &ChannelCacheView) {
+        self.borrow().cache(view)
     }
 
     #[allow(clippy::await_holding_refcell_ref)]
@@ -93,7 +121,7 @@ impl<P: EventManager> EventManagerProxy for RefCell<P> {
             let mut data = Ok(true);
             while let Ok(true) = data {
                 data = self.borrow_mut().handle().await;
-                self.borrow().events().borrow_mut().clear();
+                self.borrow().events().clear();
             }
             if data.is_err() {
                 channel.buffer().borrow_mut().close();

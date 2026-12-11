@@ -15,6 +15,7 @@
  */
 
 use std::future::Future;
+use std::mem;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -26,27 +27,21 @@ use std::task::{Context, Poll, Waker};
 #[derive(Clone)]
 pub struct DelayedCompletableFuture {
     done: Arc<AtomicBool>,
-    future: Arc<Mutex<Option<Waker>>>,
+    future: Arc<Mutex<Waker>>,
 }
 
 impl DelayedCompletableFuture {
     pub(crate) fn new() -> Self {
         Self {
             done: Arc::new(AtomicBool::new(false)),
-            future: Arc::new(Mutex::new(None)),
+            future: Arc::new(Mutex::new(Waker::noop().clone())),
         }
     }
 
     pub(crate) fn complete(&self) {
         self.done.store(true, Ordering::Release);
-        if let Some(waker) = self
-            .future
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take()
-        {
-            waker.wake();
-        }
+        let mut future = self.future.lock().unwrap_or_else(PoisonError::into_inner);
+        mem::replace(&mut *future, Waker::noop().clone()).wake();
     }
 
     fn is_done(&self) -> bool {
@@ -58,7 +53,7 @@ impl Future for DelayedCompletableFuture {
     type Output = ();
 
     fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<()> {
-        *self.future.lock().unwrap_or_else(PoisonError::into_inner) = Some(context.waker().clone());
+        *self.future.lock().unwrap_or_else(PoisonError::into_inner) = context.waker().clone();
         if self.is_done() {
             Poll::Ready(())
         } else {

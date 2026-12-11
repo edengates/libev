@@ -15,8 +15,8 @@
  */
 
 use crate::requests::sockactions::SocketAction;
-use crate::requests::sockactions::operator::{catcher, fail};
-use std::cell::{Cell, RefCell};
+use crate::requests::sockactions::operator::{Callback, fail, wrap};
+use std::cell::RefCell;
 use std::io;
 use std::rc::Rc;
 
@@ -56,9 +56,12 @@ where
         F: FnOnce(io::Error) + 'static,
     {
         let other: Vec<I::Item> = self.other.collect();
-        let data = Rc::new(RefCell::new((0..=other.len()).map(|_| None).collect()));
-        let success = Rc::new(Cell::new(Some(success)));
-        let failure = Rc::new(Cell::new(Some(failure)));
+        let data = Rc::new(Results {
+            values: RefCell::new(Vec::with_capacity(other.len() + 1)),
+            total: other.len() + 1,
+        });
+        let success = Callback::new(success);
+        let failure = Callback::new(failure);
         if let Err(error) = self
             .action
             .queue(done(0, &data, &success), fail(&success, &failure))
@@ -76,17 +79,25 @@ where
     }
 }
 
+/// The results of the actions in the order they completed, each with the position of its action.
+struct Results<T> {
+    values: RefCell<Vec<(usize, T)>>,
+    total: usize,
+}
+
 fn done<T, S: FnOnce(Vec<T>)>(
     index: usize,
-    data: &Rc<RefCell<Vec<Option<T>>>>,
-    success: &Rc<Cell<Option<S>>>,
+    data: &Rc<Results<T>>,
+    success: &Rc<Callback<S>>,
 ) -> impl FnOnce(T) + use<T, S> {
     let data = Rc::clone(data);
-    let success = catcher(success);
+    let success = wrap(success);
     move |value| {
-        data.borrow_mut()[index] = Some(value);
-        if data.borrow().iter().all(Option::is_some) {
-            success(data.take().into_iter().flatten().collect());
+        data.values.borrow_mut().push((index, value));
+        if data.values.borrow().len() == data.total {
+            let mut values = data.values.take();
+            values.sort_unstable_by_key(|(index, _)| *index);
+            success(values.into_iter().map(|(_, value)| value).collect());
         }
     }
 }
@@ -94,7 +105,7 @@ fn done<T, S: FnOnce(Vec<T>)>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::requests::sockactions::operator::recorder;
+    use crate::requests::sockactions::operator::captor;
 
     struct CompletedSocketAction {
         result: io::Result<u32>,
@@ -141,12 +152,12 @@ mod tests {
 
     #[test]
     fn queue() {
-        let (succeeded, on_success) = recorder();
+        let (succeeded, on_success) = captor();
         completed(Ok(1))
             .zip([completed(Ok(2)), completed(Ok(3))])
             .queue(on_success, |_| panic!())
             .unwrap();
-        assert_eq!(*succeeded.borrow(), [[1, 2, 3]]);
+        assert_eq!(*succeeded.all_values(), [[1, 2, 3]]);
 
         for (first, second, expected) in [
             (
@@ -165,12 +176,24 @@ mod tests {
                 io::ErrorKind::BrokenPipe,
             ),
         ] {
-            let (failed, on_failure) = recorder();
+            let (failed, on_failure) = captor();
             completed(first.map(|_| 1).map_err(io::Error::from))
                 .zip([completed(second.map(|_| 2).map_err(io::Error::from))])
                 .queue(|_| panic!(), move |error| on_failure(error.kind()))
                 .unwrap();
-            assert_eq!(*failed.borrow(), [expected]);
+            assert_eq!(*failed.all_values(), [expected]);
         }
+
+        let (succeeded, on_success) = captor();
+        let data = Rc::new(Results {
+            values: RefCell::default(),
+            total: 3,
+        });
+        let success = Callback::new(on_success);
+        let [first, second, third] = [0, 1, 2].map(|index| done(index, &data, &success));
+        third(3);
+        first(1);
+        second(2);
+        assert_eq!(*succeeded.all_values(), [[1, 2, 3]]);
     }
 }

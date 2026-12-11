@@ -15,5 +15,9 @@
  */
 
 //! Read-only views on the internal caches.
+mod cache_view;
+pub(crate) use cache_view::CacheView;
 mod channel_cache_view;
 pub use channel_cache_view::ChannelCacheView;
+mod snowflake_cache_view;
+pub(crate) use snowflake_cache_view::SnowflakeCacheView;
