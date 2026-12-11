@@ -56,7 +56,10 @@ where
         F: FnOnce(io::Error) + 'static,
     {
         let other: Vec<I::Item> = self.other.collect();
-        let data = Rc::new(RefCell::new((0..=other.len()).map(|_| None).collect()));
+        let data = Rc::new(Results {
+            values: RefCell::new(Vec::with_capacity(other.len() + 1)),
+            total: other.len() + 1,
+        });
         let success = Callback::new(success);
         let failure = Callback::new(failure);
         if let Err(error) = self
@@ -76,17 +79,25 @@ where
     }
 }
 
+/// The results of the actions in the order they completed, each with the position of its action.
+struct Results<T> {
+    values: RefCell<Vec<(usize, T)>>,
+    total: usize,
+}
+
 fn done<T, S: FnOnce(Vec<T>)>(
     index: usize,
-    data: &Rc<RefCell<Vec<Option<T>>>>,
+    data: &Rc<Results<T>>,
     success: &Rc<Callback<S>>,
 ) -> impl FnOnce(T) + use<T, S> {
     let data = Rc::clone(data);
     let success = wrap(success);
     move |value| {
-        data.borrow_mut()[index] = Some(value);
-        if data.borrow().iter().all(Option::is_some) {
-            success(data.take().into_iter().flatten().collect());
+        data.values.borrow_mut().push((index, value));
+        if data.values.borrow().len() == data.total {
+            let mut values = data.values.take();
+            values.sort_unstable_by_key(|(index, _)| *index);
+            success(values.into_iter().map(|(_, value)| value).collect());
         }
     }
 }
@@ -172,5 +183,17 @@ mod tests {
                 .unwrap();
             assert_eq!(*failed.all_values(), [expected]);
         }
+
+        let (succeeded, on_success) = captor();
+        let data = Rc::new(Results {
+            values: RefCell::default(),
+            total: 3,
+        });
+        let success = Callback::new(on_success);
+        let [first, second, third] = [0, 1, 2].map(|index| done(index, &data, &success));
+        third(3);
+        first(1);
+        second(2);
+        assert_eq!(*succeeded.all_values(), [[1, 2, 3]]);
     }
 }
