@@ -37,7 +37,7 @@ pub struct BufferedChannelMixin {
     socket_manager: SocketManager,
     buffer: Rc<RefCell<Buffer>>,
     thread_channel: ThreadChannel<BytesMut, BytesMut>,
-    events: EventQueue<BytesMut>,
+    events: Rc<EventQueue<BytesMut>>,
     channels: Vec<Box<dyn Any>>,
     top: Cell<Option<Box<dyn Any + Send + Sync>>>,
     proxy: Rc<dyn EventManagerProxy>,
@@ -53,7 +53,7 @@ impl BufferedChannelMixin {
         if let Some(address) = remote_address {
             thread_channel.set_remote_address(address);
         }
-        let events = EventQueue::default();
+        let events = Rc::default();
         let proxy = socket_manager.proxy(&buffer, &thread_channel, &events);
         Self {
             socket_manager,
@@ -119,7 +119,6 @@ impl BufferedChannelMixin {
             self.heartbeat_start_time.set(Instant::now());
         }
         self.events
-            .borrow_mut()
             .push_back(Payload::Message(MessageReceivedEvent::new(message)));
         self.wake(manager);
     }
@@ -172,7 +171,6 @@ impl BufferedChannelMixin {
 
     fn handle_event<E: Event>(self: &Rc<Self>, manager: &mut ScheduledExecutorService, event: E) {
         self.events
-            .borrow_mut()
             .push_back(Payload::Event(event.identifier(), Box::new(event)));
         self.wake(manager);
     }

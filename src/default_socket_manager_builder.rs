@@ -39,7 +39,7 @@ type PipelineFactory<P> = Arc<
             &SocketManager,
             &Rc<RefCell<Buffer>>,
             &ThreadChannel<BytesMut, BytesMut>,
-            &EventQueue<BytesMut>,
+            &Rc<EventQueue<BytesMut>>,
         ) -> P
         + Send
         + Sync,

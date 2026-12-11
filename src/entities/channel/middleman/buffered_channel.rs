@@ -49,7 +49,7 @@ pub struct BufferedChannel<N, P> {
     socket_manager: SocketManager,
     buffer: Rc<RefCell<Buffer>>,
     thread_channel: ThreadChannel<N, P>,
-    next: EventQueue<N>,
+    next: Rc<EventQueue<N>>,
     parent: Parent<P>,
     marker: PhantomData<N>,
 }
@@ -72,7 +72,7 @@ impl<N, P> BufferedChannel<N, P> {
         socket_manager: SocketManager,
         buffer: Rc<RefCell<Buffer>>,
         thread_channel: ThreadChannel<N, P>,
-        next: EventQueue<N>,
+        next: Rc<EventQueue<N>>,
         parent: Parent<P>,
     ) -> Self {
         Self {
@@ -128,7 +128,6 @@ impl<N, P> BufferedChannel<N, P> {
         N: Any + Send,
     {
         self.next
-            .borrow_mut()
             .push_back(Payload::Message(MessageReceivedEvent::new(message)));
     }
 
@@ -152,12 +151,11 @@ impl<N, P> BufferedChannel<N, P> {
 
     /// Handles the provided user defined [`GenericEvent`] with the next listener.
     pub fn on_generic_event(&mut self, event: Box<dyn GenericEvent>) {
-        self.next.borrow_mut().push_back(Payload::Event(0, event));
+        self.next.push_back(Payload::Event(0, event));
     }
 
     fn handle<E: Event>(&mut self, event: E) {
         self.next
-            .borrow_mut()
             .push_back(Payload::Event(event.identifier(), Box::new(event)));
     }
 
@@ -375,17 +373,12 @@ mod tests {
             0,
             std::sync::Arc::new(crate::utils::concurrent::Dispatcher::new(&port).0),
         );
-        let head = BufferedSink::new(
-            &socket_manager,
-            &buffer,
-            &thread_channel,
-            &EventQueue::default(),
-        );
+        let head = BufferedSink::new(&socket_manager, &buffer, &thread_channel, &Rc::default());
         let mut channel: BufferedChannel<BytesMut, BytesMut> = BufferedChannel::new(
             socket_manager,
             Rc::clone(&buffer),
             thread_channel,
-            EventQueue::default(),
+            Rc::default(),
             head.channel(),
         );
         channel

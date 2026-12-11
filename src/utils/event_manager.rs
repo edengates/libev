@@ -35,14 +35,41 @@ pub enum Payload<T> {
     Event(usize, Box<dyn GenericEvent>),
 }
 
-pub type EventQueue<T> = Rc<RefCell<VecDeque<Payload<T>>>>;
+type Payloads<T> = VecDeque<Payload<T>>;
+
+/// Queues the events of a channel until its next listener handles them.
+pub struct EventQueue<T> {
+    events: RefCell<Payloads<T>>,
+}
+
+impl<T> EventQueue<T> {
+    pub(crate) fn push_back(&self, payload: Payload<T>) {
+        self.events.borrow_mut().push_back(payload);
+    }
+
+    pub(crate) fn pop_front(&self) -> Option<Payload<T>> {
+        self.events.borrow_mut().pop_front()
+    }
+
+    pub(crate) fn clear(&self) {
+        self.events.borrow_mut().clear();
+    }
+}
+
+impl<T> Default for EventQueue<T> {
+    fn default() -> Self {
+        Self {
+            events: RefCell::default(),
+        }
+    }
+}
 
 pub type EventManagerProvider = Arc<
     dyn Fn(
             &SocketManager,
             &Rc<RefCell<Buffer>>,
             &ThreadChannel<BytesMut, BytesMut>,
-            &EventQueue<BytesMut>,
+            &Rc<EventQueue<BytesMut>>,
         ) -> Rc<dyn EventManagerProxy>
         + Send
         + Sync,
@@ -93,7 +120,7 @@ impl<P: EventManager> EventManagerProxy for RefCell<P> {
             let mut data = Ok(true);
             while let Ok(true) = data {
                 data = self.borrow_mut().handle().await;
-                self.borrow().events().borrow_mut().clear();
+                self.borrow().events().clear();
             }
             if data.is_err() {
                 channel.buffer().borrow_mut().close();
