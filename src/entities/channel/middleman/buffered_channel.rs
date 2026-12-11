@@ -16,6 +16,7 @@
 
 use crate::SocketManager;
 use crate::entities::Snowflake;
+use crate::entities::channel::Channel;
 use crate::entities::channel::concrete::ThreadChannel;
 use crate::events::channel::update::ChannelUpdateSlowmodeEvent;
 use crate::events::channel::{ChannelDisconnectEvent, ChannelReadyEvent, ChannelTimeoutEvent};
@@ -264,6 +265,21 @@ impl<N, P> BufferedChannel<N, P> {
 impl<N, P> Snowflake for BufferedChannel<N, P> {
     fn id(&self) -> u64 {
         self.thread_channel.id()
+    }
+}
+
+impl<N, P> Channel for BufferedChannel<N, P> {
+    fn remote_address(&self) -> Option<SocketAddr> {
+        BufferedChannel::remote_address(self)
+    }
+
+    fn local_address(&self) -> Option<SocketAddr> {
+        BufferedChannel::local_address(self)
+    }
+
+    fn close(&mut self) -> io::Result<()> {
+        BufferedChannel::close(self);
+        Ok(())
     }
 }
 

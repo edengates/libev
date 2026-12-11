@@ -18,3 +18,7 @@
 pub mod concrete;
 pub mod middleman;
 pub(crate) mod mixin;
+
+#[allow(clippy::module_inception)]
+pub(crate) mod channel;
+pub use channel::Channel;

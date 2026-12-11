@@ -15,6 +15,7 @@
  */
 
 use crate::entities::Snowflake;
+use crate::entities::channel::Channel;
 use crate::entities::channel::middleman::BufferedChannel;
 use crate::requests::sockactions::ThreadMessageCreateAction;
 use crate::utils::concurrent::{Dispatcher, ScheduledExecutorService};
@@ -221,5 +222,19 @@ impl<N: 'static, P: Send + 'static> ThreadChannel<N, P> {
 impl<N, P> Snowflake for ThreadChannel<N, P> {
     fn id(&self) -> u64 {
         self.id
+    }
+}
+
+impl<N: 'static, P: Send + 'static> Channel for ThreadChannel<N, P> {
+    fn remote_address(&self) -> Option<SocketAddr> {
+        ThreadChannel::remote_address(self)
+    }
+
+    fn local_address(&self) -> Option<SocketAddr> {
+        ThreadChannel::local_address(self)
+    }
+
+    fn close(&mut self) -> io::Result<()> {
+        ThreadChannel::close(self)
     }
 }
