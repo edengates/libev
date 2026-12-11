@@ -14,7 +14,7 @@
  * limitations under the License.
  */
 
-use std::io;
+use std::{io, mem};
 
 /// Reports what happened to a message that was written to a [`BufferedChannel`].
 ///
@@ -31,30 +31,31 @@ use std::io;
 /// [`NotConnected`]: io::ErrorKind::NotConnected
 #[must_use]
 pub struct WriteCompletion {
-    callback: Option<Box<dyn FnOnce(io::Result<()>)>>,
+    callback: Box<dyn FnOnce(io::Result<()>)>,
 }
 
 impl WriteCompletion {
     /// Creates a completion that calls the `callback` with the result of the write.
     pub fn new(callback: impl FnOnce(io::Result<()>) + 'static) -> Self {
         Self {
-            callback: Some(Box::new(callback)),
+            callback: Box::new(callback),
         }
     }
 
     /// Completes the write with the result.
     pub fn complete(mut self, result: io::Result<()>) {
-        if let Some(callback) = self.callback.take() {
-            callback(result);
-        }
+        self.take()(result);
+    }
+
+    /// Takes the callback, which leaves a callback that does nothing, so it is called only once.
+    fn take(&mut self) -> Box<dyn FnOnce(io::Result<()>)> {
+        mem::replace(&mut self.callback, Box::new(|_| {}))
     }
 }
 
 impl Drop for WriteCompletion {
     fn drop(&mut self) {
-        if let Some(callback) = self.callback.take() {
-            callback(Err(io::ErrorKind::NotConnected.into()));
-        }
+        self.take()(Err(io::ErrorKind::NotConnected.into()));
     }
 }
 
