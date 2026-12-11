@@ -95,6 +95,7 @@ dependencies = [
  "io-uring",
  "libc",
  "log",
+ "reusable-box-future",
  "rustc-hash",
  "rustix",
  "socket2",
@@ -150,6 +151,12 @@ checksum = "ed2bf2547551a7053d6fdfafda3f938979645c44812fbfcda098faae3f1a362d"
 dependencies = [
  "bitflags",
 ]
+
+[[package]]
+name = "reusable-box-future"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1e0e61cd21fbddd85fbd9367b775660a01d388c08a61c6d2824af480b0309bb9"
 
 [[package]]
 name = "rustc-hash"

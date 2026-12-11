@@ -23,6 +23,7 @@ use rustix::event::{EventfdFlags, eventfd};
 use rustix::io::Errno;
 use std::alloc::{self, Layout};
 use std::cell::UnsafeCell;
+use std::collections::VecDeque;
 use std::io;
 use std::mem;
 use std::os::fd::{AsRawFd, OwnedFd};
@@ -259,6 +260,7 @@ pub struct BufferRing {
     layout: Layout,
     entries: u16,
     buffers: Vec<Option<BytesMut>>,
+    remainders: VecDeque<BytesMut>,
     buffer_size: usize,
     port: Arc<handle::CompletionService>,
 }
@@ -300,6 +302,7 @@ impl BufferRing {
             layout,
             entries,
             buffers: (0..entries).map(|_| None).collect(),
+            remainders: VecDeque::new(),
             buffer_size,
             port: Arc::clone(port),
         };
@@ -318,12 +321,25 @@ impl BufferRing {
         // SAFETY: The `read` is the result of the receive that filled this buffer, so the kernel wrote that many bytes
         // at its start, and it can not be more than the capacity that the kernel was given.
         unsafe { buffer.set_len(read.min(buffer.capacity())) };
+        let message = buffer.split();
+        self.remainders.push_back(buffer);
         self.fill(bid);
-        Some(buffer)
+        Some(message)
     }
 
     fn fill(&mut self, bid: u16) {
-        let mut buffer = BytesMut::with_capacity(self.buffer_size);
+        let mut buffer = if self
+            .remainders
+            .front_mut()
+            .is_some_and(|remainder| remainder.try_reclaim(self.buffer_size))
+        {
+            self.remainders.pop_front().unwrap_or_default()
+        } else {
+            if self.remainders.len() > self.entries as usize {
+                self.remainders.pop_front();
+            }
+            BytesMut::with_capacity(self.buffer_size)
+        };
         let tail = self.tail().load(Ordering::Relaxed);
         // SAFETY: The `entries` is a power of two, so the index is below it and the entry is inside of the ring. The
         // kernel only reads the entries before the tail that is published below, so nothing else uses this one.
@@ -466,7 +482,8 @@ mod tests {
         let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
         let (server, _) = listener.accept().unwrap();
 
-        for message in [&b"ping"[..], b"pong", b"0123456789abcdefXYZ"] {
+        let mut addresses = Vec::new();
+        for message in [&b"ping"[..], b"pong", b"0123456789abcdefXYZ", b"ping"] {
             client.write_all(message).unwrap();
             receive(manager, &buffer_ring, &server);
             let mut entries = Vec::new();
@@ -488,6 +505,8 @@ mod tests {
                 std::io::Read::read_exact(&mut &server, &mut rest).unwrap();
                 assert_eq!(&rest, b"XYZ");
             }
+            addresses.push(buffer.as_ptr());
         }
+        assert_eq!(addresses[3], addresses[0]);
     }
 }

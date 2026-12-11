@@ -19,10 +19,11 @@ use crate::handle::CompletionService;
 use crate::utils::concurrent::{
     CountingThreadFactory, ExecutorCompletionService, ThreadPerTaskExecutor,
 };
-use futures_core::future::LocalBoxFuture;
 use log::error;
+use reusable_box_future::ReusableLocalBoxFuture;
 use rustc_hash::FxHashMap;
 use std::collections::BTreeMap;
+use std::future::Future;
 use std::panic::{self, AssertUnwindSafe};
 use std::ptr;
 use std::sync::Arc;
@@ -153,7 +154,8 @@ pub struct DelayedWorkQueue<M> {
     scheduled_tasks: BTreeMap<(Instant, usize), Task<M>>,
     sequence: usize,
     keep_alive_handles: FxHashMap<usize, (Instant, usize)>,
-    pending_tasks: FxHashMap<usize, (LocalBoxFuture<'static, ()>, Waker, usize)>,
+    pending_tasks: FxHashMap<usize, (ReusableLocalBoxFuture<()>, Waker, usize)>,
+    tasks: Vec<ReusableLocalBoxFuture<()>>,
     task_id: usize,
     sender: Sender<usize>,
     receiver: Receiver<usize>,
@@ -167,6 +169,7 @@ impl<M> DelayedWorkQueue<M> {
             sequence: 0,
             keep_alive_handles: FxHashMap::default(),
             pending_tasks: FxHashMap::default(),
+            tasks: Vec::new(),
             task_id: 0,
             sender,
             receiver,
@@ -218,23 +221,25 @@ impl<M> DelayedWorkQueue<M> {
         }
     }
 
-    pub(crate) fn enqueue<W>(
-        &mut self,
-        mut task: LocalBoxFuture<'static, ()>,
-        socket_id: usize,
-        waker: W,
-    ) where
+    pub(crate) fn enqueue<F, W>(&mut self, future: F, socket_id: usize, waker: W)
+    where
+        F: Future<Output = ()> + 'static,
         W: FnOnce(usize, &Sender<usize>) -> Waker,
     {
         let task_id = self.task_id;
         self.task_id += 1;
         let waker = waker(task_id, &self.sender);
-        if task
-            .as_mut()
-            .poll(&mut Context::from_waker(&waker))
-            .is_pending()
-        {
+        let mut task = match self.tasks.pop() {
+            Some(mut task) => {
+                task.set(future);
+                task
+            }
+            None => ReusableLocalBoxFuture::new(future),
+        };
+        if task.poll(&mut Context::from_waker(&waker)).is_pending() {
             self.pending_tasks.insert(task_id, (task, waker, socket_id));
+        } else {
+            self.tasks.push(task);
         }
     }
 
@@ -246,12 +251,15 @@ impl<M> DelayedWorkQueue<M> {
                 continue;
             };
             let mut context = Context::from_waker(&waker);
-            match panic::catch_unwind(AssertUnwindSafe(|| task.as_mut().poll(&mut context))) {
+            match panic::catch_unwind(AssertUnwindSafe(|| task.poll(&mut context))) {
                 Ok(Poll::Pending) => {
                     self.pending_tasks.insert(task_id, (task, waker, socket_id));
                     sockets.push((socket_id, true));
                 }
-                Ok(Poll::Ready(())) => sockets.push((socket_id, true)),
+                Ok(Poll::Ready(())) => {
+                    self.tasks.push(task);
+                    sockets.push((socket_id, true));
+                }
                 Err(_) => {
                     error!("Caught an exception in queue processing thread");
                     sockets.push((socket_id, false));
@@ -431,8 +439,10 @@ mod tests {
         let mut queue = DelayedWorkQueue::<()>::new();
         queue.enqueue(Box::pin(async {}), 2, hook);
         assert!(queue.is_empty());
+        assert_eq!(queue.tasks.len(), 1);
 
         queue.enqueue(Box::pin(YieldNow { yielded: false }), 3, hook);
+        assert_eq!(queue.tasks.len(), 0);
         queue.enqueue(
             Box::pin(async {
                 YieldNow { yielded: false }.await;
@@ -446,6 +456,7 @@ mod tests {
         sockets.sort();
         assert_eq!(sockets, [(3, true), (4, false)]);
         assert!(queue.is_empty());
+        assert_eq!(queue.tasks.len(), 1);
     }
 
     #[test]
