@@ -15,7 +15,7 @@
  */
 
 use crate::requests::sockactions::SocketAction;
-use crate::requests::sockactions::operator::{catcher, fail};
+use crate::requests::sockactions::operator::{Callback, fail, wrap};
 use std::cell::Cell;
 use std::io;
 use std::marker::PhantomData;
@@ -58,8 +58,8 @@ where
         S: FnOnce(()) + 'static,
         F: FnOnce(io::Error) + 'static,
     {
-        let success = Rc::new(Cell::new(Some(success)));
-        let failure = Rc::new(Cell::new(Some(failure)));
+        let success = Callback::new(success);
+        let failure = Callback::new(failure);
         let count = Rc::new(Cell::new(0));
         if let Err(error) = self
             .action
@@ -79,10 +79,10 @@ where
 
 fn done<V, S: FnOnce(())>(
     count: &Rc<Cell<u8>>,
-    success: &Rc<Cell<Option<S>>>,
+    success: &Rc<Callback<S>>,
 ) -> impl FnOnce(V) + use<V, S> {
     let count = Rc::clone(count);
-    let success = catcher(success);
+    let success = wrap(success);
     move |_| {
         count.set(count.get() + 1);
         if count.get() == 2 {
@@ -94,7 +94,7 @@ fn done<V, S: FnOnce(())>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::requests::sockactions::operator::recorder;
+    use crate::requests::sockactions::operator::captor;
 
     struct CompletedSocketAction {
         result: io::Result<u32>,
@@ -129,12 +129,12 @@ mod tests {
 
     #[test]
     fn queue() {
-        let (succeeded, on_success) = recorder();
+        let (succeeded, on_success) = captor();
         completed(Ok(1))
             .and(completed(Ok(2)))
             .queue(on_success, |_| panic!())
             .unwrap();
-        assert_eq!(*succeeded.borrow(), [()]);
+        assert_eq!(*succeeded.all_values(), [()]);
 
         for (first, second, expected) in [
             (
@@ -153,12 +153,12 @@ mod tests {
                 io::ErrorKind::BrokenPipe,
             ),
         ] {
-            let (failed, on_failure) = recorder();
+            let (failed, on_failure) = captor();
             completed(first.map(|_| 1).map_err(io::Error::from))
                 .and(completed(second.map(|_| 2).map_err(io::Error::from)))
                 .queue(|_| panic!(), move |error| on_failure(error.kind()))
                 .unwrap();
-            assert_eq!(*failed.borrow(), [expected]);
+            assert_eq!(*failed.all_values(), [expected]);
         }
     }
 }

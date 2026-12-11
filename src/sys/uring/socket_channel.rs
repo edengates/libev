@@ -22,8 +22,8 @@ use crate::utils::concurrent::{CompletableFuture, ScheduledExecutorService};
 use bytes::BytesMut;
 use io_uring::opcode;
 use rustix::io::Errno;
-use std::io;
 use std::net::{SocketAddr, TcpStream};
+use std::{io, mem};
 
 pub struct SocketChannel {
     state: SocketChannelState,
@@ -129,10 +129,13 @@ impl SocketChannelMixin for SocketChannel {
         manager: &mut ScheduledExecutorService,
         messages: Vec<BytesMut>,
     ) -> io::Result<()> {
-        if let Some(packet) = manager.array.messages.pop() {
-            self.state.channel.buffer().borrow_mut().reuse(packet);
-        }
-        manager.write(&self.state.socket, messages)
+        let mut packet = manager.array.packets.pop().unwrap_or_default();
+        self.state
+            .channel
+            .buffer()
+            .borrow_mut()
+            .reuse(mem::replace(&mut packet.messages, messages));
+        manager.write(&self.state.socket, packet)
     }
 
     fn do_close(&mut self, manager: &mut ScheduledExecutorService) {

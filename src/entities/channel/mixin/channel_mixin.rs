@@ -16,13 +16,12 @@
 
 use crate::utils::concurrent::ScheduledExecutorService;
 use std::any::Any;
-use std::cell::RefCell;
 use std::rc::Rc;
 
 /// The state of a channel that a [`ScheduledExecutorService`] needs to run actions on the channel.
 pub trait ChannelMixin {
     /// The channels of the listeners of this mixin, by position.
-    fn channels(&self) -> &RefCell<Vec<Box<dyn Any>>>;
+    fn channels(&self) -> &[Box<dyn Any>];
 
     /// Starts to handle the queued events of the channel, unless that is already running.
     fn wake(self: Rc<Self>, manager: &mut ScheduledExecutorService);

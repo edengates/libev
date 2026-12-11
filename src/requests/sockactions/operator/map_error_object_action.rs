@@ -15,10 +15,8 @@
  */
 
 use crate::requests::sockactions::SocketAction;
-use crate::requests::sockactions::operator::catcher;
-use std::cell::Cell;
+use crate::requests::sockactions::operator::{Callback, wrap};
 use std::io;
-use std::rc::Rc;
 
 /// A [`SocketAction`] that supplies a fallback value when another action fails.
 ///
@@ -51,17 +49,17 @@ where
         F: FnOnce(io::Error) + 'static,
     {
         let map = self.map;
-        let success = Rc::new(Cell::new(Some(success)));
-        let then = catcher(&success);
+        let success = Callback::new(success);
+        let then = wrap(&success);
         self.action
-            .queue(then, move |error| catcher(&success)(map(error)))
+            .queue(then, move |error| wrap(&success)(map(error)))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::requests::sockactions::operator::recorder;
+    use crate::requests::sockactions::operator::captor;
 
     struct CompletedSocketAction {
         result: io::Result<String>,
@@ -94,12 +92,12 @@ mod tests {
             (Ok(String::from("sent")), "sent"),
             (Err(io::ErrorKind::BrokenPipe.into()), "fallback"),
         ] {
-            let (received, on_success) = recorder();
+            let (received, on_success) = captor();
             completed(result)
                 .on_error_map(|_| String::from("fallback"))
                 .queue(on_success, |_| panic!())
                 .unwrap();
-            assert_eq!(*received.borrow(), [expected]);
+            assert_eq!(*received.all_values(), [expected]);
         }
     }
 }

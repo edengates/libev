@@ -56,7 +56,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::requests::sockactions::operator::recorder;
+    use crate::requests::sockactions::operator::captor;
 
     struct CompletedSocketAction {
         result: io::Result<u32>,
@@ -93,12 +93,12 @@ mod tests {
 
     #[test]
     fn queue() {
-        let (received, on_success) = recorder();
+        let (received, on_success) = captor();
         completed(Ok(2))
             .flat_map(|value| completed(Ok(value * 10)))
             .queue(on_success, |_| panic!())
             .unwrap();
-        assert_eq!(*received.borrow(), [20]);
+        assert_eq!(*received.all_values(), [20]);
 
         for (first, second, expected) in [
             (
@@ -112,12 +112,12 @@ mod tests {
                 io::ErrorKind::TimedOut,
             ),
         ] {
-            let (failed, on_failure) = recorder();
+            let (failed, on_failure) = captor();
             completed(first.map(|_| 2).map_err(io::Error::from))
                 .flat_map(move |value| completed(second.map(|_| value).map_err(io::Error::from)))
                 .queue(|_| panic!(), move |error| on_failure(error.kind()))
                 .unwrap();
-            assert_eq!(*failed.borrow(), [expected]);
+            assert_eq!(*failed.all_values(), [expected]);
         }
     }
 }

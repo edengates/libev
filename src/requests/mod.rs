@@ -20,5 +20,5 @@ mod command;
 pub mod sockactions;
 mod write_completion;
 pub(crate) use buffered_sink::BufferedSink;
-pub(crate) use command::{Command, CommandQueue, Parent, send};
+pub(crate) use command::{Command, CommandQueue, Parent, Requester, send};
 pub use write_completion::WriteCompletion;
