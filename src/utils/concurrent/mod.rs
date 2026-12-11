@@ -30,6 +30,7 @@ pub use dispatcher::Dispatcher;
 mod executor_completion_service;
 pub use executor_completion_service::ExecutorCompletionService;
 mod scheduled_executor_service;
+pub(crate) use scheduled_executor_service::block_on;
 pub use scheduled_executor_service::{DISPATCH, SHUTDOWN, ScheduledExecutorService, Task, enqueue};
 mod counting_thread_factory;
 pub use counting_thread_factory::CountingThreadFactory;
