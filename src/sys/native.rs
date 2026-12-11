@@ -34,6 +34,8 @@ pub(crate) mod epoll;
 #[path = "uring/mod.rs"]
 pub(crate) mod uring;
 #[cfg(target_os = "linux")]
+pub(crate) use linux::Packet;
+#[cfg(target_os = "linux")]
 pub use linux::event;
 #[cfg(target_os = "linux")]
 pub use linux::{CompletionService, EventArray};
@@ -155,6 +157,13 @@ mod linux {
         }
     }
 
+    /// The messages of a write to a socket, with the chunks of them that the write passes to it.
+    #[derive(Default)]
+    pub(crate) struct Packet {
+        pub(in crate::handle) messages: Vec<BytesMut>,
+        pub(in crate::handle) chunks: Vec<IoSlice<'static>>,
+    }
+
     /// The buffers of a [`ScheduledExecutorService`] for the completed operations and events it receives, and for the
     /// operations that are still pending.
     pub struct EventArray {
@@ -162,9 +171,8 @@ mod linux {
         pub(in crate::handle) response_total: usize,
         pub(in crate::handle) buffer_ring: Option<BufferRing>,
         pub(in crate::handle) buffer_ring_entries: Option<u16>,
-        pub(in crate::handle) writes: FxHashMap<usize, (Vec<BytesMut>, Vec<IoSlice<'static>>)>,
-        pub(in crate::handle) messages: Vec<Vec<BytesMut>>,
-        pub(in crate::handle) iovecs: Vec<Vec<IoSlice<'static>>>,
+        pub(in crate::handle) writes: FxHashMap<usize, Packet>,
+        pub(in crate::handle) packets: Vec<Packet>,
         pub(in crate::handle) addresses: FxHashMap<usize, Box<SockAddr>>,
         pub(in crate::handle) requests: FxHashMap<u64, Box<dyn Request>>,
         slot: u16,
@@ -191,8 +199,7 @@ mod linux {
                 buffer_ring: None,
                 buffer_ring_entries,
                 writes: FxHashMap::default(),
-                messages: Vec::new(),
-                iovecs: Vec::new(),
+                packets: Vec::new(),
                 addresses: FxHashMap::default(),
                 requests: FxHashMap::default(),
                 slot: 0,
