@@ -15,8 +15,8 @@
  */
 
 use crate::requests::sockactions::SocketAction;
-use crate::requests::sockactions::operator::{catcher, fail};
-use std::cell::{Cell, RefCell};
+use crate::requests::sockactions::operator::{Callback, fail, wrap};
+use std::cell::RefCell;
 use std::io;
 use std::rc::Rc;
 
@@ -57,8 +57,8 @@ where
     {
         let other: Vec<I::Item> = self.other.collect();
         let data = Rc::new(RefCell::new((0..=other.len()).map(|_| None).collect()));
-        let success = Rc::new(Cell::new(Some(success)));
-        let failure = Rc::new(Cell::new(Some(failure)));
+        let success = Callback::new(success);
+        let failure = Callback::new(failure);
         if let Err(error) = self
             .action
             .queue(done(0, &data, &success), fail(&success, &failure))
@@ -79,10 +79,10 @@ where
 fn done<T, S: FnOnce(Vec<T>)>(
     index: usize,
     data: &Rc<RefCell<Vec<Option<T>>>>,
-    success: &Rc<Cell<Option<S>>>,
+    success: &Rc<Callback<S>>,
 ) -> impl FnOnce(T) + use<T, S> {
     let data = Rc::clone(data);
-    let success = catcher(success);
+    let success = wrap(success);
     move |value| {
         data.borrow_mut()[index] = Some(value);
         if data.borrow().iter().all(Option::is_some) {

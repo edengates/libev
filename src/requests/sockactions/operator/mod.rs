@@ -36,9 +36,20 @@ pub use map_object_action::MapObjectAction;
 mod zip_object_action;
 pub use zip_object_action::ZipObjectAction;
 
-pub(crate) fn catcher<V, C: FnOnce(V)>(
-    callback: &Rc<Cell<Option<C>>>,
-) -> impl FnOnce(V) + use<V, C> {
+/// A callback that is called at most once, shared by the callbacks of an operator.
+pub(crate) struct Callback<C>(Cell<Option<C>>);
+
+impl<C> Callback<C> {
+    pub(crate) fn new(callback: C) -> Rc<Self> {
+        Rc::new(Self(Cell::new(Some(callback))))
+    }
+
+    fn take(&self) -> Option<C> {
+        self.0.take()
+    }
+}
+
+pub(crate) fn wrap<V, C: FnOnce(V)>(callback: &Rc<Callback<C>>) -> impl FnOnce(V) + use<V, C> {
     let callback = Rc::clone(callback);
     move |value| {
         if let Some(callback) = callback.take() {
@@ -48,11 +59,11 @@ pub(crate) fn catcher<V, C: FnOnce(V)>(
 }
 
 pub(crate) fn fail<S, F: FnOnce(io::Error)>(
-    success: &Rc<Cell<Option<S>>>,
-    failure: &Rc<Cell<Option<F>>>,
+    success: &Rc<Callback<S>>,
+    failure: &Rc<Callback<F>>,
 ) -> impl FnOnce(io::Error) + use<S, F> {
     let success = Rc::clone(success);
-    let failure = catcher(failure);
+    let failure = wrap(failure);
     move |error| {
         success.take();
         failure(error);

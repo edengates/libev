@@ -15,7 +15,7 @@
  */
 
 use crate::requests::sockactions::SocketAction;
-use crate::requests::sockactions::operator::{catcher, fail};
+use crate::requests::sockactions::operator::{Callback, fail, wrap};
 use std::cell::Cell;
 use std::io;
 use std::marker::PhantomData;
@@ -58,8 +58,8 @@ where
         S: FnOnce(()) + 'static,
         F: FnOnce(io::Error) + 'static,
     {
-        let success = Rc::new(Cell::new(Some(success)));
-        let failure = Rc::new(Cell::new(Some(failure)));
+        let success = Callback::new(success);
+        let failure = Callback::new(failure);
         let count = Rc::new(Cell::new(0));
         if let Err(error) = self
             .action
@@ -79,10 +79,10 @@ where
 
 fn done<V, S: FnOnce(())>(
     count: &Rc<Cell<u8>>,
-    success: &Rc<Cell<Option<S>>>,
+    success: &Rc<Callback<S>>,
 ) -> impl FnOnce(V) + use<V, S> {
     let count = Rc::clone(count);
-    let success = catcher(success);
+    let success = wrap(success);
     move |_| {
         count.set(count.get() + 1);
         if count.get() == 2 {
