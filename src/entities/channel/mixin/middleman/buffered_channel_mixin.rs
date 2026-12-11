@@ -38,7 +38,7 @@ pub struct BufferedChannelMixin {
     buffer: Rc<RefCell<Buffer>>,
     thread_channel: ThreadChannel<BytesMut, BytesMut>,
     events: EventQueue<BytesMut>,
-    channels: RefCell<Vec<Box<dyn Any>>>,
+    channels: Vec<Box<dyn Any>>,
     top: Cell<Option<Box<dyn Any + Send + Sync>>>,
     proxy: Rc<dyn EventManagerProxy>,
     is_connected: Cell<bool>,
@@ -60,7 +60,7 @@ impl BufferedChannelMixin {
             buffer,
             thread_channel,
             events,
-            channels: RefCell::new(proxy.channels()),
+            channels: proxy.channels(),
             top: Cell::new(Some(proxy.thread_channel())),
             proxy,
             is_connected: Cell::new(false),
@@ -77,7 +77,7 @@ impl BufferedChannelMixin {
         &self.buffer
     }
 
-    pub(crate) fn channels(&self) -> &RefCell<Vec<Box<dyn Any>>> {
+    pub(crate) fn channels(&self) -> &[Box<dyn Any>] {
         &self.channels
     }
 
@@ -186,7 +186,7 @@ impl BufferedChannelMixin {
 }
 
 impl ChannelMixin for BufferedChannelMixin {
-    fn channels(&self) -> &RefCell<Vec<Box<dyn Any>>> {
+    fn channels(&self) -> &[Box<dyn Any>] {
         BufferedChannelMixin::channels(self)
     }
 
