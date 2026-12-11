@@ -21,6 +21,7 @@ use crate::events::GenericEvent;
 use crate::events::message::MessageReceivedEvent;
 use crate::requests::Parent;
 use crate::utils::Buffer;
+use crate::utils::cache::ChannelCacheView;
 use bytes::BytesMut;
 use futures_core::future::LocalBoxFuture;
 use std::any::Any;
@@ -88,7 +89,7 @@ pub trait EventManager: 'static {
 
     fn channels(&self, channels: &mut Vec<Box<dyn Any>>);
 
-    fn thread_channel(&self) -> Box<dyn Any + Send + Sync>;
+    fn cache(&self, view: &ChannelCacheView);
 
     async fn handle(&mut self) -> io::Result<bool>;
 
@@ -98,7 +99,7 @@ pub trait EventManager: 'static {
 pub trait EventManagerProxy {
     fn channels(&self) -> Vec<Box<dyn Any>>;
 
-    fn thread_channel(&self) -> Box<dyn Any + Send + Sync>;
+    fn cache(&self, view: &ChannelCacheView);
 
     fn handle(self: Rc<Self>, channel: Rc<BufferedChannelMixin>) -> LocalBoxFuture<'static, ()>;
 }
@@ -110,8 +111,8 @@ impl<P: EventManager> EventManagerProxy for RefCell<P> {
         channels
     }
 
-    fn thread_channel(&self) -> Box<dyn Any + Send + Sync> {
-        self.borrow().thread_channel()
+    fn cache(&self, view: &ChannelCacheView) {
+        self.borrow().cache(view)
     }
 
     #[allow(clippy::await_holding_refcell_ref)]

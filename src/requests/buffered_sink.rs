@@ -19,6 +19,7 @@ use crate::entities::channel::concrete::ThreadChannel;
 use crate::entities::channel::middleman::BufferedChannel;
 use crate::requests::{Command, Parent, Requester};
 use crate::utils::Buffer;
+use crate::utils::cache::ChannelCacheView;
 use crate::utils::{EventManager, EventQueue};
 use bytes::BytesMut;
 use std::any::Any;
@@ -117,8 +118,8 @@ impl EventManager for Rc<BufferedSink> {
         )));
     }
 
-    fn thread_channel(&self) -> Box<dyn Any + Send + Sync> {
-        Box::new(self.thread_channel.clone())
+    fn cache(&self, view: &ChannelCacheView) {
+        view.add(self.thread_channel.clone());
     }
 
     async fn handle(&mut self) -> io::Result<bool> {
