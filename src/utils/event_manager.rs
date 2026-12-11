@@ -22,8 +22,8 @@ use crate::events::message::MessageReceivedEvent;
 use crate::requests::Parent;
 use crate::utils::Buffer;
 use crate::utils::cache::ChannelCacheView;
+use crate::utils::concurrent::ScheduledExecutorService;
 use bytes::BytesMut;
-use futures_core::future::LocalBoxFuture;
 use std::any::Any;
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -101,7 +101,11 @@ pub trait EventManagerProxy {
 
     fn cache(&self, view: &ChannelCacheView);
 
-    fn handle(self: Rc<Self>, channel: Rc<BufferedChannelMixin>) -> LocalBoxFuture<'static, ()>;
+    fn handle(
+        self: Rc<Self>,
+        channel: Rc<BufferedChannelMixin>,
+        manager: &mut ScheduledExecutorService,
+    );
 }
 
 impl<P: EventManager> EventManagerProxy for RefCell<P> {
@@ -116,8 +120,12 @@ impl<P: EventManager> EventManagerProxy for RefCell<P> {
     }
 
     #[allow(clippy::await_holding_refcell_ref)]
-    fn handle(self: Rc<Self>, channel: Rc<BufferedChannelMixin>) -> LocalBoxFuture<'static, ()> {
-        Box::pin(async move {
+    fn handle(
+        self: Rc<Self>,
+        channel: Rc<BufferedChannelMixin>,
+        manager: &mut ScheduledExecutorService,
+    ) {
+        manager.enqueue(async move {
             let mut data = Ok(true);
             while let Ok(true) = data {
                 data = self.borrow_mut().handle().await;

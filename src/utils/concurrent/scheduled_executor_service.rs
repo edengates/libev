@@ -349,7 +349,7 @@ impl ScheduledExecutorService {
     /// # Panics
     ///
     /// Panics if the first poll of `task` panics.
-    pub fn enqueue(&mut self, task: LocalBoxFuture<'static, ()>) {
+    pub fn enqueue<F: Future<Output = ()> + 'static>(&mut self, task: F) {
         let port = &self.port;
         let thread_waker = &mut self.thread_waker;
         self.queue

@@ -172,7 +172,7 @@ impl BufferedChannelMixin {
     pub(crate) fn wake(self: &Rc<Self>, manager: &mut ScheduledExecutorService) {
         if !self.is_connected() {
             self.connect(true);
-            manager.enqueue(Rc::clone(&self.proxy).handle(Rc::clone(self)));
+            Rc::clone(&self.proxy).handle(Rc::clone(self), manager);
         }
     }
 }
